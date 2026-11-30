@@ -29,6 +29,13 @@ class UserRewardMissionPwdViewSet(APIBaseViewSet):
     permission_classes = (UserRewardMissionPwdPermission,)
     http_method_names = ["head", "options", "get", "post"]
 
+    def get_throttles(self):
+        throttles = super().get_throttles()
+        # Each claim creates the Stripe coupons
+        if self.action == "claim_promo_code":
+            self.throttle_scope = "user_rewards.claim"
+        return throttles
+
     def get_serializer_class(self):
         if self.action == "list":
             self.serializer_class = ListUserRewardMissionSerializer
