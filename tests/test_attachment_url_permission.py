@@ -7,6 +7,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 from locker_server.api.permissions.locker_permissions.attachment_permission import AttachmentPwdPermission
 from locker_server.api.v1_0.attachments.views import AttachmentPwdViewSet
 from locker_server.core.entities.user.user import User
+from locker_server.shared.constants.ciphers import CIPHER_TYPE_MASTER_PASSWORD
 from locker_server.shared.constants.emergency_access import EMERGENCY_ACCESS_TYPE_VIEW, \
     EMERGENCY_ACCESS_TYPE_TAKEOVER, EMERGENCY_ACCESS_STATUS_RECOVERY_APPROVED, \
     EMERGENCY_ACCESS_STATUS_RECOVERY_INITIATED
@@ -99,6 +100,10 @@ class AttachmentUrlPermissionTestCase(SimpleTestCase):
         ]
         self.assert_signed(self._post_url(ATTACHMENT_KEY))
         self.emergency_access_service.list_by_grantee_id.assert_called_once_with(grantee_id=USER_ID)
+        # The same scope as the emergency access view: the master password item is excluded
+        self.cipher_service.get_multiple_by_user.assert_called_with(
+            user_id=GRANTOR_ID, filter_ids=[CIPHER_ID], exclude_types=[CIPHER_TYPE_MASTER_PASSWORD]
+        )
 
     def test_not_approved_or_takeover_emergency_access_can_not_get_url(self):
         self.cipher_service.get_multiple_by_user.side_effect = self._vault_of(GRANTOR_ID)

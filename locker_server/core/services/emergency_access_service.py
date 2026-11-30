@@ -11,6 +11,7 @@ from locker_server.core.repositories.emergency_access_repository import Emergenc
 from locker_server.core.repositories.notification_setting_repository import NotificationSettingRepository
 from locker_server.core.repositories.team_member_repository import TeamMemberRepository
 from locker_server.core.repositories.user_repository import UserRepository
+from locker_server.shared.constants.ciphers import CIPHER_TYPE_MASTER_PASSWORD
 from locker_server.shared.constants.emergency_access import *
 from locker_server.shared.constants.members import PM_MEMBER_STATUS_CONFIRMED, MEMBER_ROLE_OWNER
 from locker_server.shared.constants.user_notification import NOTIFY_EMERGENCY_ACCESS, NOTIFY_CHANGE_MASTER_PASSWORD
@@ -321,8 +322,9 @@ class EmergencyAccessService:
         if emergency_access.emergency_access_type != EMERGENCY_ACCESS_TYPE_VIEW or \
                 emergency_access.status != EMERGENCY_ACCESS_STATUS_RECOVERY_APPROVED:
             raise EmergencyAccessDoesNotExistException
+        # The master password item stores the grantor's master password, so it never leaves the grantor's account
         ciphers = self.cipher_repository.get_multiple_by_user(
-            user_id=emergency_access.grantor.user_id
+            user_id=emergency_access.grantor.user_id, exclude_types=[CIPHER_TYPE_MASTER_PASSWORD]
         )
         team_members = self.team_member_repository.list_members_by_user_id(
             user_id=emergency_access.grantor.user_id, **{
