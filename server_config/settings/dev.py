@@ -190,6 +190,7 @@ try:
             'attachments': '30/min',
             'users.auth': '20/hour',
             'users.update': '10/min',
+            'user_rewards.claim': '5/hour',
         }
     }
 
