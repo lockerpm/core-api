@@ -11,6 +11,7 @@ from locker_server.api.v1_0.attachments.serializers import AttachmentUploadSeria
 from locker_server.core.exceptions.cipher_attachment_exception import CipherAttachmentLimitSizeReachedException
 from locker_server.core.exceptions.cipher_exception import CipherDoesNotExistException
 from locker_server.shared.constants.attachments import DEFAULT_ATTACHMENT_EXPIRED, UPLOAD_ACTION_ATTACHMENT
+from locker_server.shared.constants.ciphers import CIPHER_TYPE_MASTER_PASSWORD
 from locker_server.shared.constants.emergency_access import EMERGENCY_ACCESS_TYPE_VIEW, \
     EMERGENCY_ACCESS_STATUS_RECOVERY_APPROVED
 from locker_server.shared.constants.transactions import PLAN_TYPE_PM_FREE
@@ -73,7 +74,8 @@ class AttachmentPwdViewSet(APIBaseViewSet):
                     not emergency_access.grantor:
                 continue
             if self.cipher_service.get_multiple_by_user(
-                user_id=emergency_access.grantor.user_id, filter_ids=[cipher_id]
+                user_id=emergency_access.grantor.user_id, filter_ids=[cipher_id],
+                exclude_types=[CIPHER_TYPE_MASTER_PASSWORD]
             ):
                 return True
         # The quick shares do not grant the access here. The quick share recipients get the attachment urls via
