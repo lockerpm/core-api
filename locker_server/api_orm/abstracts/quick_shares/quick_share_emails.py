@@ -1,4 +1,4 @@
-import random
+import secrets
 import string
 import uuid
 
@@ -34,7 +34,7 @@ class AbstractQuickShareEmailORM(models.Model):
         self.save()
 
     def set_random_code(self):
-        code = ''.join([random.choice(string.digits) for _ in range(6)])
+        code = ''.join([secrets.choice(string.digits) for _ in range(6)])
         self.code = code
         # The code will be expired after 10 minutes
         self.code_expired_time = now() + 600

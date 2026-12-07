@@ -1,5 +1,5 @@
 import hashlib
-import random
+import secrets
 import string
 import time
 from datetime import datetime, timezone
@@ -51,7 +51,7 @@ def random_n_digit(n: int, allow_uppercase: bool = False) -> str:
     valid_digits = string.digits + string.ascii_lowercase
     if allow_uppercase is True:
         valid_digits += string.ascii_uppercase
-    return ''.join([random.choice(valid_digits) for _ in range(n)])
+    return ''.join([secrets.choice(valid_digits) for _ in range(n)])
 
 
 def get_ip_location(ip):
@@ -121,7 +121,7 @@ def secure_random_string_generator(length: int, characters: str):
         raise Exception("Length cannot be less than zero")
     if not characters:
         raise Exception("Character is not valid")
-    random_str = "".join([random.choice(characters) for _ in range(length)])
+    random_str = "".join([secrets.choice(characters) for _ in range(length)])
     return random_str
 
 
