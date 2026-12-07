@@ -1,4 +1,4 @@
-import random
+import secrets
 
 from django.contrib.auth.models import AnonymousUser
 from rest_framework import status
@@ -77,7 +77,7 @@ class PasswordlessPwdViewSet(APIBaseViewSet):
             credential_id = validated_data.get("credential_id")
             name = validated_data.get("name")
             fd_type = validated_data.get("type")
-            credential_random = validated_data.get("random") or random.randbytes(16).hex()
+            credential_random = validated_data.get("random") or secrets.token_hex(16)
             transports = validated_data.get("transports")
             user = self.user_service.update_passwordless_cred(
                 user=user, fd_credential_id=credential_id, fd_random=credential_random,
