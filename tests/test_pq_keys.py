@@ -247,3 +247,23 @@ class PQKeysViewTestCase(SimpleTestCase):
         service.upload_pq_keys.side_effect = UserPQKeyAlreadyExistsException
         response = self._post(service)
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+
+
+class PQWrappedKeyLengthTestCase(SimpleTestCase):
+    # A key wrapped with the post-quantum public key (EncString type 7) is ~2.5k chars, see the sharing 500 error
+    PQ_WRAPPED_KEY = "7." + "A" * 2400 + "|" + "B" * 24 + "|" + "C" * 108 + "|" + "D" * 44
+
+    def test_team_key_column_is_not_length_limited(self):
+        from django.apps import apps
+        from django.conf import settings
+        from django.db import models
+        team_model = apps.get_model(*settings.LS_TEAM_MODEL.split("."))
+        field = team_model._meta.get_field("key")
+        self.assertIsInstance(field, models.TextField)
+
+    def test_emergency_access_invite_accepts_pq_wrapped_key(self):
+        from locker_server.api.v1_0.emergency_access.serializers import InviteEmergencyAccessSerializer
+        serializer = InviteEmergencyAccessSerializer(data={
+            "email": "grantee@example.com", "type": "view", "wait_time_days": 7, "key": self.PQ_WRAPPED_KEY,
+        })
+        self.assertTrue(serializer.is_valid(), serializer.errors)
