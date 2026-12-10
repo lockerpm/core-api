@@ -39,6 +39,7 @@ from locker_server.shared.external_services.locker_background.background_factory
 from locker_server.shared.external_services.locker_background.constants import BG_NOTIFY, BG_EVENT
 from locker_server.shared.external_services.pm_sync import SYNC_EVENT_MEMBER_UPDATE, PwdSync, SYNC_EVENT_VAULT
 from locker_server.shared.utils.app import secure_random_string, now
+from locker_server.shared.utils.pq_keys import pq_keys_update_data
 from locker_server.shared.utils.network import detect_device
 
 
@@ -197,6 +198,8 @@ class UserService:
             "is_password_changed": is_password_changed,
             "full_name": kwargs.get("full_name") or user_id,
         }
+        # The account gets a new symmetric key, so the post-quantum key pair is always replaced (or cleared)
+        user_new_creation_data.update(pq_keys_update_data(kwargs.get("pq_keys")))
         user = self.user_repository.update_user(user_id=user.user_id, user_update_data=user_new_creation_data)
         current_plan = self.get_current_plan(user=user)
         # Upgrade user to default plan
@@ -503,6 +506,7 @@ class UserService:
             "token_type": device_obj.token_type,
             "public_key": user.public_key,
             "private_key": user.private_key,
+            "pq_private_key": user.pq_encrypted_private_key,
             "key": user.key if credential_backup is None else credential_backup.key,
             "kdf_version": kdf_version,
             "kdf": user.kdf if credential_backup is None else credential_backup.kdf,
@@ -579,6 +583,20 @@ class UserService:
             return self.auth_repository.check_master_password(user=user, raw_password=master_password_hash)
         except TypeError:
             return False
+
+    def upload_pq_keys(self, user: User, master_password_hash: str, public_key: str, encrypted_private_key: str):
+        """
+        Store the post-quantum key pair of an existing user. An existing pair is never overwritten here
+        """
+        if not self.check_master_password(user=user, master_password_hash=master_password_hash):
+            raise UserAuthFailedException
+        is_stored = self.user_repository.set_pq_keys_if_absent(
+            user_id=user.user_id, pq_public_key=public_key, pq_encrypted_private_key=encrypted_private_key
+        )
+        if not is_stored:
+            raise UserPQKeyAlreadyExistsException
+        # The cached sync profile does not have the new private key
+        self.user_repository.delete_sync_cache_data(user_id=user.user_id)
 
     def revoke_all_sessions(self, user: User, exclude_sso_token_ids: List[str] = None):
         self.user_repository.revoke_all_sessions(user=user, exclude_sso_token_ids=exclude_sso_token_ids)
@@ -714,7 +732,7 @@ class UserService:
 
     def reset_password_by_token(self, secret: str, token_value: str, new_password: str, login_method: str = None,
                                 new_key: str = None,
-                                keys: Dict = {}, **user_update_data):
+                                keys: Dict = {}, pq_keys: Dict = None, **user_update_data):
         member = self.check_reset_password_token(
             token_value=token_value,
             secret=secret
@@ -731,7 +749,10 @@ class UserService:
             "public_key": keys.get("public_key"),
             "private_key": keys.get("encrypted_private_key"),
         })
+        # The account gets a new symmetric key: replace the post-quantum key pair, or clear it when it is missing
+        user_update_data.update(pq_keys_update_data(pq_keys))
         user = self.user_repository.update_user(user_id=member.user.user_id, user_update_data=user_update_data)
+        self.user_repository.delete_sync_cache_data(user_id=member.user.user_id)
         # Update member: delete invitation token, update status
         self.enterprise_member_repository.update_enterprise_member(
             enterprise_member_id=member.enterprise_member_id,
@@ -778,6 +799,7 @@ class UserService:
             "token_type": device_obj.token_type,
             "public_key": user.public_key,
             "private_key": user.private_key,
+            "pq_private_key": user.pq_encrypted_private_key,
             "key": user.key,
             "kdf": user.kdf,
             "is_super_admin": user.is_super_admin
@@ -887,6 +909,7 @@ class UserService:
             "token_type": device_obj.token_type,
             "public_key": user.public_key,
             "private_key": user.private_key,
+            "pq_private_key": user.pq_encrypted_private_key,
             "key": user.key if credential_backup is None else credential_backup.key,
             "kdf": user.kdf if credential_backup is None else credential_backup.kdf,
             "kdf_iterations": user.kdf_iterations if credential_backup is None else credential_backup.kdf_iterations,

@@ -55,6 +55,7 @@ urlpatterns += [
     re_path(r'^users/me/purge$', views.UserPwdViewSet.as_view({'post': 'purge_me'})),
     re_path(r'^users/me/password$', views.UserPwdViewSet.as_view({'post': 'password'})),
     re_path(r'^users/me/check_password$', views.UserPwdViewSet.as_view({'post': 'check_password'})),
+    re_path(r'^users/me/pq_keys$', views.UserPwdViewSet.as_view({'post': 'pq_keys'})),
     re_path(r'^users/me/fcm_id$', views.UserPwdViewSet.as_view({'post': 'fcm_id'})),
     re_path(r'^users/me/devices$', views.UserPwdViewSet.as_view({'get': 'devices'})),
     re_path(r'^users/password_hint$', views.UserPwdViewSet.as_view({'post': 'password_hint'})),

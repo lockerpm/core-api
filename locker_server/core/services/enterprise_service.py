@@ -32,6 +32,7 @@ from locker_server.shared.constants.policy import LIST_POLICY_TYPE, POLICY_TYPE_
 from locker_server.shared.constants.token import TOKEN_EXPIRED_TIME_INVITE_MEMBER, TOKEN_TYPE_RESET_PASSWORD, \
     TOKEN_PREFIX
 from locker_server.shared.utils.app import now
+from locker_server.shared.utils.pq_keys import pq_keys_update_data
 
 
 class EnterpriseService:
@@ -287,6 +288,7 @@ class EnterpriseService:
                 "activated": True,
                 "activated_date": now()
             }
+            user_new_creation_data.update(pq_keys_update_data(member_data.get("pq_keys")))
             user = self.user_repository.update_user(user_id=user.user_id, user_update_data=user_new_creation_data)
             member_create_data = {
                 "enterprise_id": current_enterprise.enterprise_id,

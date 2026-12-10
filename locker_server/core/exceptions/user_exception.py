@@ -49,6 +49,12 @@ class UserResetPasswordTokenInvalidException(UserException):
     """
 
 
+class UserPQKeyAlreadyExistsException(UserException):
+    """
+    The user already has a post-quantum key pair. It is never overwritten by the upload endpoint
+    """
+
+
 class UserAuthBlockingEnterprisePolicyException(UserAuthFailedException):
     def __init__(self, wait, message="Login locked due to the enterprise's policy"):
         super().__init__(message)

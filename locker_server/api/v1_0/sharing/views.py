@@ -93,10 +93,13 @@ class SharingPwdViewSet(APIBaseViewSet):
         try:
             user_obj = self.user_service.retrieve_by_email(email=email)
             if not user_obj.activated:
-                return Response(status=status.HTTP_200_OK, data={"public_key": None})
+                return Response(status=status.HTTP_200_OK, data={"public_key": None, "pq_public_key": None})
         except UserDoesNotExistException:
-            return Response(status=status.HTTP_200_OK, data={"public_key": None})
-        return Response(status=status.HTTP_200_OK, data={"public_key": user_obj.public_key})
+            return Response(status=status.HTTP_200_OK, data={"public_key": None, "pq_public_key": None})
+        return Response(status=status.HTTP_200_OK, data={
+            "public_key": user_obj.public_key,
+            "pq_public_key": user_obj.pq_public_key
+        })
 
     @action(methods=["get"], detail=False)
     def invitations(self, request, *args, **kwargs):

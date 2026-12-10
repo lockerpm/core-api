@@ -13,7 +13,9 @@ class User(object):
                  master_password: str = None, master_password_hint: str = "",
                  master_password_score: float = 0, hide_master_password: bool = False,
                  security_stamp: str = None, key: str = None,
-                 public_key: str = None, private_key: str = None, kdf: int = 0, kdf_iterations=DEFAULT_KDF_ITERATIONS,
+                 public_key: str = None, private_key: str = None,
+                 pq_public_key: str = None, pq_encrypted_private_key: str = None,
+                 kdf: int = 0, kdf_iterations=DEFAULT_KDF_ITERATIONS,
                  kdf_memory: int = None, kdf_parallelism: int = None,
                  api_key: str = None, timeout: int = 20160, timeout_action: str = "lock", is_leaked: bool = False,
                  use_relay_subdomain: bool = False, last_request_login: float = None, login_failed_attempts: int = 0,
@@ -41,6 +43,8 @@ class User(object):
         self._key = key
         self._public_key = public_key
         self._private_key = private_key
+        self._pq_public_key = pq_public_key
+        self._pq_encrypted_private_key = pq_encrypted_private_key
         self._kdf = kdf
         self._kdf_iterations = kdf_iterations
         self._kdf_memory = kdf_memory
@@ -142,6 +146,14 @@ class User(object):
     @property
     def private_key(self):
         return self._private_key
+
+    @property
+    def pq_public_key(self):
+        return self._pq_public_key
+
+    @property
+    def pq_encrypted_private_key(self):
+        return self._pq_encrypted_private_key
 
     @property
     def kdf(self):

@@ -1,7 +1,12 @@
+import base64
+import binascii
+import re
+
 from rest_framework import serializers
 
 from locker_server.shared.constants.account import LOGIN_METHOD_PASSWORD, LOGIN_METHOD_PASSWORDLESS, \
-    DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY, DEFAULT_KDF_PARALLELISM
+    DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY, DEFAULT_KDF_PARALLELISM, PQ_PUBLIC_KEY_SIZE, \
+    PQ_ENCRYPTED_PRIVATE_KEY_MAX_LENGTH
 from locker_server.shared.constants.ciphers import KDF_TYPE, KDF_TYPE_PBKDF2_SHA256, KDF_TYPE_ARGON2ID
 from locker_server.shared.constants.device_type import LIST_CLIENT_ID, LIST_DEVICE_TYPE
 from locker_server.shared.constants.factor2 import LIST_FA2_METHOD
@@ -33,7 +38,9 @@ class UserMeSerializer(serializers.Serializer):
             data.update({
                 "key": instance.key,
                 "public_key": instance.public_key,
-                "private_key": instance.private_key
+                "private_key": instance.private_key,
+                "pq_public_key": instance.pq_public_key,
+                "pq_private_key": instance.pq_encrypted_private_key,
             })
         return data
 
@@ -80,6 +87,40 @@ class EncryptedPairKey(serializers.Serializer):
     public_key = serializers.CharField()
 
 
+# EncString type 2 (AES-CBC-256 + HMAC-SHA256): "2.<iv>|<data>|<mac>", each part is base64
+PQ_ENC_STRING_REGEX = re.compile(r"^2\.[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$")
+
+
+def validate_pq_public_key(value: str) -> str:
+    try:
+        decoded = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError):
+        raise serializers.ValidationError("The public key is not valid base64")
+    if len(decoded) != PQ_PUBLIC_KEY_SIZE:
+        raise serializers.ValidationError(f"The public key must be {PQ_PUBLIC_KEY_SIZE} bytes")
+    return value
+
+
+def validate_pq_encrypted_private_key(value: str) -> str:
+    if not PQ_ENC_STRING_REGEX.fullmatch(value):
+        raise serializers.ValidationError("The encrypted private key is not a valid EncString")
+    return value
+
+
+class EncryptedPQPairKey(serializers.Serializer):
+    """
+    The post-quantum (ML-KEM-768 + ECDH P-384) key pair of a user
+    """
+    public_key = serializers.CharField(validators=[validate_pq_public_key])
+    encrypted_private_key = serializers.CharField(
+        max_length=PQ_ENCRYPTED_PRIVATE_KEY_MAX_LENGTH, validators=[validate_pq_encrypted_private_key]
+    )
+
+
+class UserPQKeysSerializer(EncryptedPQPairKey):
+    master_password_hash = serializers.CharField()
+
+
 class UserRegisterSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=255)
     full_name = serializers.CharField(max_length=255, required=False, allow_blank=True)
@@ -89,6 +130,7 @@ class UserRegisterSerializer(serializers.Serializer):
     kdf_parallelism = serializers.IntegerField(required=False, allow_null=True)
     key = serializers.CharField()
     keys = EncryptedPairKey(many=False)
+    pq_keys = EncryptedPQPairKey(many=False, required=False, allow_null=True)
     master_password_hash = serializers.CharField(allow_blank=False)
     master_password_hint = serializers.CharField(allow_blank=True, max_length=128)
     score = serializers.FloatField(required=False, allow_null=True, default=0)
@@ -243,6 +285,7 @@ class UserResetPasswordSerializer(serializers.Serializer):
     new_password = serializers.CharField(max_length=256)
     new_key = serializers.CharField(required=False)
     keys = EncryptedPairKey(many=False)
+    pq_keys = EncryptedPQPairKey(many=False, required=False, allow_null=True)
     kdf = serializers.IntegerField(default=KDF_TYPE_PBKDF2_SHA256)
     kdf_iterations = serializers.IntegerField(default=DEFAULT_KDF_ITERATIONS, required=False)
     kdf_memory = serializers.IntegerField(required=False, allow_null=True)

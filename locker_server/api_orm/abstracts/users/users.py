@@ -29,6 +29,9 @@ class AbstractUserORM(models.Model):
     key = models.TextField(null=True)
     public_key = models.TextField(null=True)
     private_key = models.TextField(null=True)
+    # Post-quantum (ML-KEM-768 + ECDH P-384) key pair: base64 public key and EncString encrypted private key
+    pq_public_key = models.TextField(null=True)
+    pq_encrypted_private_key = models.CharField(max_length=512, null=True)
     kdf = models.IntegerField(default=KDF_TYPE_PBKDF2_SHA256)
     kdf_iterations = models.IntegerField(default=DEFAULT_KDF_ITERATIONS)
     kdf_memory = models.IntegerField(default=None, null=True)

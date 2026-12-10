@@ -156,6 +156,10 @@ class UserRepository(ABC):
     def update_user_factor2(self, user_id: int, is_factor2: bool) -> Optional[User]:
         pass
 
+    @abstractmethod
+    def set_pq_keys_if_absent(self, user_id: int, pq_public_key: str, pq_encrypted_private_key: str) -> bool:
+        pass
+
     # ------------------------ Delete User resource --------------------- #
     @abstractmethod
     def purge_account(self, user: User):
