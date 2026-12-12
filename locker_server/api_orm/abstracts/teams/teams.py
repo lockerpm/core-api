@@ -17,6 +17,8 @@ class AbstractTeamORM(models.Model):
     public_key = models.TextField(null=True)
     private_key = models.TextField(null=True)
     personal_share = models.BooleanField(default=False)
+    # The last time the owner rotated the key of this share (post-quantum migration)
+    key_rotation_date = models.FloatField(null=True)
 
     class Meta:
         abstract = True

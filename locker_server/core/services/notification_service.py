@@ -31,11 +31,12 @@ class NotificationService:
             raise NotificationDoesNotExistException
         return notification
 
-    def update_notification(self, notification_id: str, read: bool, clicked=None):
+    def update_notification(self, notification_id: str, read: bool, clicked=None, added_emails: List[str] = None):
         updated_notification = self.notification_repository.update_notification(
             notification_id=notification_id,
             read=read,
-            clicked=clicked
+            clicked=clicked,
+            added_emails=added_emails
         )
         if not updated_notification:
             raise NotificationDoesNotExistException

@@ -1,6 +1,7 @@
 import uuid
-from typing import Union, Optional, List
+from typing import Union, Optional, List, Dict, Callable
 
+from django.db import transaction
 from django.db.models import When, Q, IntegerField, Value, Case, Count, OuterRef, Subquery, CharField
 
 from locker_server.api_orm.model_parsers.wrapper import get_model_parser
@@ -18,6 +19,7 @@ from locker_server.core.entities.member.team_member import TeamMember
 from locker_server.core.entities.team.group import Group
 from locker_server.core.entities.team.team import Team
 from locker_server.core.repositories.sharing_repository import SharingRepository
+from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, RotationPlan
 from locker_server.shared.constants.members import *
 from locker_server.shared.utils.app import now
 from locker_server.shared.utils.id_generator import timestamp_id_generator
@@ -467,6 +469,103 @@ class SharingORMRepository(SharingRepository):
                     non_existed_member_users.append(shared_member.email)
                     existed_emails.append(shared_member.email)
         return existed_member_users, non_existed_member_users
+
+    def rotate_sharing_key(self, sharing_id: str, request: Dict, build_plan: Callable) -> List[int]:
+        with transaction.atomic():
+            # Lock the share: a concurrent rotation, new member or confirmation waits for this transaction
+            team_orm = TeamORM.objects.select_for_update().get(id=sharing_id)
+            state = self._load_rotation_state(team_orm=team_orm)
+            plan: RotationPlan = build_plan(state, request)
+            return self._apply_rotation_plan(team_orm=team_orm, state=state, plan=plan)
+
+    @staticmethod
+    def _load_rotation_state(team_orm: TeamORM) -> RotationState:
+        members_orm = list(TeamMemberORM.objects.select_for_update().filter(team_id=team_orm.id))
+        user_ids = [m.user_id for m in members_orm if m.user_id]
+        pq_user_ids = set(
+            UserORM.objects.filter(user_id__in=user_ids, pq_public_key__isnull=False).exclude(
+                pq_public_key=""
+            ).values_list('user_id', flat=True)
+        )
+        member_group_ids = {}
+        for member_id, enterprise_group_id in GroupMemberORM.objects.filter(
+            member__team_id=team_orm.id
+        ).values_list('member_id', 'group__enterprise_group_id'):
+            member_group_ids.setdefault(str(member_id), []).append(str(enterprise_group_id))
+        owner_member_id = None
+        members = {}
+        for member_orm in members_orm:
+            if member_orm.is_primary and member_orm.role_id == MEMBER_ROLE_OWNER:
+                owner_member_id = str(member_orm.id)
+            members[str(member_orm.id)] = RotationMemberState(
+                member_id=str(member_orm.id),
+                user_id=member_orm.user_id,
+                key=member_orm.key,
+                has_pq_public_key=member_orm.user_id in pq_user_ids,
+                group_ids=member_group_ids.get(str(member_orm.id), []),
+            )
+        group_ids = {
+            str(enterprise_group_id) for enterprise_group_id in
+            GroupORM.objects.filter(team_id=team_orm.id).values_list('enterprise_group_id', flat=True)
+        }
+        cipher_revision_dates = {
+            str(cipher_id): revision_date for cipher_id, revision_date in
+            CipherORM.objects.select_for_update().filter(team_id=team_orm.id).values_list('id', 'revision_date')
+        }
+        collection_orm = CollectionORM.objects.filter(team_id=team_orm.id).first()
+        return RotationState(
+            owner_member_id=owner_member_id,
+            members=members,
+            group_ids=group_ids,
+            cipher_revision_dates=cipher_revision_dates,
+            collection_id=str(collection_orm.id) if collection_orm else None,
+        )
+
+    @staticmethod
+    def _apply_rotation_plan(team_orm: TeamORM, state: RotationState, plan: RotationPlan) -> List[int]:
+        rotation_date = now()
+        # The share key: the team copy and the owner's copy
+        team_orm.key = plan.sharing_key
+        team_orm.key_rotation_date = rotation_date
+        team_orm.revision_date = rotation_date
+        team_orm.save(update_fields=["key", "key_rotation_date", "revision_date"])
+        TeamMemberORM.objects.filter(id=state.owner_member_id).update(key=plan.sharing_key)
+
+        # The members' copies. Status, role, hide_passwords, groups and collections are kept
+        for member_id, key in plan.member_keys.items():
+            TeamMemberORM.objects.filter(id=member_id).update(key=key)
+
+        # Removed direct members who stay in the share by a group, as stopping sharing for a member does
+        for member_orm in TeamMemberORM.objects.filter(id__in=plan.moved_to_group_member_ids):
+            group_member_orm = member_orm.groups_members.all().order_by('group__creation_date').first()
+            member_orm.is_added_by_group = True
+            member_orm.role_id = group_member_orm.group.role_id
+            member_orm.save(update_fields=["is_added_by_group", "role_id"])
+
+        # Removed members: the row and its copy of the key are deleted
+        deleted_members_orm = TeamMemberORM.objects.filter(id__in=plan.deleted_member_ids)
+        deleted_user_ids = list(deleted_members_orm.filter(user__isnull=False).values_list('user_id', flat=True))
+        deleted_members_orm.delete()
+
+        # The items re-encrypted with the new key. The team, folders, favorites and collections are kept
+        for cipher_orm in CipherORM.objects.filter(team_id=team_orm.id, id__in=list(plan.ciphers.keys())):
+            cipher_data = plan.ciphers[str(cipher_orm.id)]
+            cipher_orm.revision_date = rotation_date
+            cipher_orm.reprompt = cipher_data.get("reprompt", cipher_orm.reprompt) or 0
+            cipher_orm.score = cipher_data.get("score", cipher_orm.score)
+            cipher_orm.type = cipher_data.get("type", cipher_orm.type)
+            cipher_orm.data = cipher_data.get("data", cipher_orm.get_data())
+            cipher_orm.password_history = cipher_data.get("password_history", cipher_orm.get_password_history())
+            cipher_orm.save()
+        if plan.folder_name is not None:
+            CollectionORM.objects.filter(team_id=team_orm.id, id=state.collection_id).update(
+                name=plan.folder_name, revision_date=rotation_date
+            )
+
+        bump_account_revision_date(team=team_orm)
+        for user_orm in UserORM.objects.filter(user_id__in=deleted_user_ids):
+            bump_account_revision_date(user=user_orm)
+        return deleted_user_ids
 
     def stop_sharing(self, member: TeamMember = None, group: Group = None,
                      cipher: Cipher = None, cipher_data=None,

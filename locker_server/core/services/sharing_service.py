@@ -27,6 +27,7 @@ from locker_server.core.repositories.team_group_repository import TeamGroupRepos
 from locker_server.core.repositories.team_member_repository import TeamMemberRepository
 from locker_server.core.repositories.team_repository import TeamRepository
 from locker_server.core.repositories.user_repository import UserRepository
+from locker_server.core.services.sharing_rotation import build_rotation_plan
 from locker_server.shared.constants.ciphers import MAP_CIPHER_TYPE_STR
 from locker_server.shared.constants.enterprise_members import E_MEMBER_STATUS_CONFIRMED
 from locker_server.shared.constants.event import EVENT_ITEM_SHARE_CREATED
@@ -40,9 +41,10 @@ from locker_server.shared.external_services.locker_background.constants import B
 from locker_server.shared.external_services.pm_sync import PwdSync, SYNC_EVENT_MEMBER_ACCEPTED, \
     SYNC_EVENT_CIPHER_UPDATE, SYNC_EVENT_COLLECTION_UPDATE, SYNC_EVENT_MEMBER_REJECT, SYNC_EVENT_MEMBER_INVITATION, \
     SYNC_EVENT_CIPHER, SYNC_EVENT_MEMBER_CONFIRMED, SYNC_EVENT_MEMBER_UPDATE, SYNC_EVENT_MEMBER_REMOVE, \
-    SYNC_EVENT_CIPHER_SHARE, SYNC_EVENT_CIPHER_INVITATION, SYNC_ACTION_DELETE
+    SYNC_EVENT_CIPHER_SHARE, SYNC_EVENT_CIPHER_INVITATION, SYNC_ACTION_DELETE, SYNC_EVENT_VAULT
 from locker_server.shared.utils.app import now
 from locker_server.shared.utils.avatar import get_avatar
+from locker_server.shared.utils.pq_keys import get_key_type
 
 
 class SharingService:
@@ -697,7 +699,9 @@ class SharingService:
                     "status": member.status,
                     "hide_passwords": member.hide_passwords,
                     "share_type": self.get_personal_share_type(member=member),
-                    "pwd_user_id": member.user.internal_id if member.user else None
+                    "pwd_user_id": member.user.internal_id if member.user else None,
+                    # The type of the member's copy of the share key: 7 (post-quantum), 3/4/6 (RSA) or None (no key)
+                    "key_type": get_key_type(member.key),
                 }
                 try:
                     if member.user is not None:
@@ -727,17 +731,62 @@ class SharingService:
                     "access_time": group.creation_date,
                     "role": group.role.name,
                     "share_type": self.get_personal_share_type(role=group.role.name),
+                    "members": self._list_my_share_group_members(group=group),
                 })
+            owner = self.team_member_repository.get_user_team_member(
+                user_id=user_id, team_id=personal_shared_team.team_id
+            )
             team_data = {
                 "id": personal_shared_team.team_id,
                 "name": personal_shared_team.name,
                 "description": personal_shared_team.description,
                 "organization_id": personal_shared_team.team_id,
                 "members": shared_members_data,
-                "groups": shared_groups_data
+                "groups": shared_groups_data,
+                # The type of the owner's own copy of the share key
+                "owner_key_type": get_key_type(owner.key if owner else personal_shared_team.key),
             }
             my_shared_teams.append(team_data)
         return my_shared_teams
+
+    def rotate_sharing_key(self, user: User, sharing: Team, rotation_request: Dict) -> List[int]:
+        """
+        Replace the share key, every member's copy of it and the re-encrypted items in one transaction.
+        No invitation or email is sent.
+        :return: the user ids of the removed members
+        """
+        owner = self.team_member_repository.get_user_team_member(user_id=user.user_id, team_id=sharing.team_id)
+        if not owner or owner.role.name != MEMBER_ROLE_OWNER:
+            raise TeamDoesNotExistException
+        removed_user_ids = self.sharing_repository.rotate_sharing_key(
+            sharing_id=sharing.team_id, request=rotation_request, build_plan=build_rotation_plan
+        )
+        # The members sync again to get the new key and the re-encrypted items
+        PwdSync(event=SYNC_EVENT_VAULT, team=sharing, add_all=True).send()
+        if removed_user_ids:
+            PwdSync(event=SYNC_EVENT_MEMBER_REMOVE, user_ids=removed_user_ids + [user.user_id]).send()
+            for removed_user_id in removed_user_ids:
+                self.user_repository.delete_sync_cache_data(user_id=removed_user_id)
+        self.user_repository.delete_sync_cache_data(user_id=user.user_id)
+        return removed_user_ids
+
+    def _list_my_share_group_members(self, group: Group) -> List[Dict]:
+        group_members_data = []
+        for group_member in self.team_group_repository.list_group_members(group_id=group.group_id):
+            member = group_member.member
+            member_data = {
+                "id": member.team_member_id,
+                "status": member.status,
+                "email": member.email,
+                "key_type": get_key_type(member.key),
+            }
+            # Self-hosted: the user's email is stored here. Cloud: the gateway adds the email from the user id
+            if member.user and member.user.email:
+                member_data.update({"email": member.user.email, "full_name": member.user.full_name})
+            elif member.user:
+                member_data.update({"user_id": member.user.user_id})
+            group_members_data.append(member_data)
+        return group_members_data
 
     def stop_share(self, user: User, sharing: Team, member_id: str = None, group_id: str = None,
                    cipher: Dict = None, personal_cipher_data: Dict = None, folder: Dict = None):

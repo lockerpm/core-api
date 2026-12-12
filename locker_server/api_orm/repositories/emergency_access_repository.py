@@ -103,6 +103,16 @@ class EmergencyAccessORMRepository(EmergencyAccessRepository):
         emergency_access.key_encrypted = key_encrypted
         return emergency_access
 
+    def update_key_encrypted(self, emergency_access: EmergencyAccess, key_encrypted: str) -> EmergencyAccess:
+        # Replace only the stored key: the status, the wait time and everything else are kept
+        emergency_access_orm = self._get_emergency_access_orm(emergency_access_id=emergency_access.emergency_access_id)
+        emergency_access_orm.key_encrypted = key_encrypted
+        emergency_access_orm.save(update_fields=["key_encrypted"])
+        if emergency_access_orm.grantee:
+            bump_account_revision_date(user=emergency_access_orm.grantee)
+        emergency_access.key_encrypted = key_encrypted
+        return emergency_access
+
     def initiate_emergency_access(self, emergency_access: EmergencyAccess):
         emergency_access_orm = self._get_emergency_access_orm(emergency_access_id=emergency_access.emergency_access_id)
         emergency_access_orm.status = EMERGENCY_ACCESS_STATUS_RECOVERY_INITIATED

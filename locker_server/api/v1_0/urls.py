@@ -155,6 +155,7 @@ urlpatterns += [
 
     re_path(r'^sharing/(?P<pk>[0-9]+)/folders/(?P<folder_id>[0-9a-z\-]+)/items$',
         views.SharingPwdViewSet.as_view({'post': 'add_item_share_folder', 'put': 'remove_item_share_folder'})),
+    re_path(r'^sharing/(?P<pk>[0-9]+)/rotate_key$', views.SharingPwdViewSet.as_view({'post': 'rotate_key'})),
     re_path(r'^sharing/my_share$', views.SharingPwdViewSet.as_view({'get': 'my_share'})),
 
 ]
@@ -193,6 +194,8 @@ urlpatterns += [
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)$', views.EmergencyAccessPwdViewSet.as_view({'delete': 'destroy'})),
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/reinvite$',
         views.EmergencyAccessPwdViewSet.as_view({'post': 'reinvite'})),
+    re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/key$',
+        views.EmergencyAccessPwdViewSet.as_view({'put': 'update_key'})),
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/public_key$',
         views.EmergencyAccessPwdViewSet.as_view({'get': 'public_key'})),
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/accept$',

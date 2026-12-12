@@ -1,3 +1,5 @@
+from typing import List, Dict
+
 from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import action
@@ -26,7 +28,7 @@ from .serializers import UserPublicKeySerializer, SharingInvitationSerializer, S
     MultipleSharingSerializer, UpdateInvitationRoleSerializer, GroupMemberConfirmSerializer, \
     UpdateGroupInvitationRoleSerializer, StopSharingSerializer, AddMemberSerializer, UpdateShareFolderSerializer, \
     StopSharingFolderSerializer, AddItemShareFolderSerializer, MultipleMemberSerializer, \
-    InvitationGroupConfirmSerializer
+    InvitationGroupConfirmSerializer, RotateSharingKeySerializer
 
 
 class SharingPwdViewSet(APIBaseViewSet):
@@ -62,6 +64,8 @@ class SharingPwdViewSet(APIBaseViewSet):
             self.serializer_class = StopSharingFolderSerializer
         elif self.action in ["add_item_share_folder", "remove_item_share_folder"]:
             self.serializer_class = AddItemShareFolderSerializer
+        elif self.action == "rotate_key":
+            self.serializer_class = RotateSharingKeySerializer
 
         return super().get_serializer_class()
 
@@ -506,6 +510,52 @@ class SharingPwdViewSet(APIBaseViewSet):
         except TeamGroupDoesNotExistException:
             raise NotFound
         return Response(status=status.HTTP_200_OK, data={"success": True})
+
+    def __add_self_hosted_group_member_user_ids(self, groups: List[Dict]):
+        """
+        Self-hosted: the clients send the group members' usernames (emails). On the cloud, the gateway adds the user ids
+        """
+        usernames = [gm.get("username") for g in groups for gm in g.get("members") or [] if gm.get("username")]
+        users = self.user_service.list_user_by_emails(emails=usernames) if usernames else []
+        user_ids_by_email = {u.email: u.user_id for u in users}
+        for group in groups:
+            for group_member in group.get("members") or []:
+                if group_member.get("user_id") is None:
+                    group_member["user_id"] = user_ids_by_email.get(group_member.get("username"))
+
+    @action(methods=["post"], detail=False)
+    def rotate_key(self, request, *args, **kwargs):
+        """
+        Replace the share key, every member's copy of it and the re-encrypted items in one transaction
+        (post-quantum migration). On 409 the clients sync and try again
+        """
+        self.check_pwd_session_auth(request=request)
+        user = request.user
+        personal_share = self.get_personal_share(sharing_id=kwargs.get("pk"))
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rotation_request = serializer.save()
+        if settings.SELF_HOSTED:
+            self.__add_self_hosted_group_member_user_ids(groups=rotation_request.get("groups"))
+        try:
+            self.sharing_service.rotate_sharing_key(
+                user=user, sharing=personal_share, rotation_request=rotation_request
+            )
+        except TeamDoesNotExistException:
+            raise NotFound
+        except SharingRotateInvalidException as e:
+            raise ValidationError(detail=e.details)
+        except SharingMembersChangedException:
+            return self._conflict_response(code="members_changed",
+                                           message="The members of the share changed. Sync and try again")
+        except CipherRevisionConflictException:
+            return self._conflict_response(code="revision_conflict",
+                                           message="An item of the share changed. Sync and try again")
+        return Response(status=status.HTTP_200_OK, data={})
+
+    @staticmethod
+    def _conflict_response(code: str, message: str):
+        return Response(status=status.HTTP_409_CONFLICT, data={"code": code, "message": message, "details": {}})
 
     @action(methods=["get"], detail=False)
     def my_share(self, request, *args, **kwargs):

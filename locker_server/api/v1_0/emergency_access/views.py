@@ -15,7 +15,8 @@ from locker_server.api.v1_0.sync.serializers import SyncCipherSerializer
 from locker_server.core.exceptions.cipher_exception import *
 from locker_server.core.exceptions.collection_exception import *
 from locker_server.core.exceptions.emergency_access_exception import EmergencyAccessDoesNotExistException, \
-    EmergencyAccessEmailExistedException, EmergencyAccessGranteeExistedException
+    EmergencyAccessEmailExistedException, EmergencyAccessGranteeExistedException, \
+    EmergencyAccessRecoveryInProgressException, EmergencyAccessKeyInvalidException
 from locker_server.core.exceptions.team_exception import *
 from locker_server.core.exceptions.team_member_exception import *
 from locker_server.core.exceptions.user_exception import UserDoesNotExistException
@@ -33,7 +34,8 @@ from locker_server.shared.external_services.user_notification.notification_sende
     SENDING_SERVICE_WEB_NOTIFICATION
 from locker_server.shared.utils.app import now
 from .serializers import EmergencyAccessGranteeSerializer, EmergencyAccessGrantorSerializer, \
-    InviteEmergencyAccessSerializer, PasswordEmergencyAccessSerializer, ViewOrgSerializer
+    InviteEmergencyAccessSerializer, PasswordEmergencyAccessSerializer, ViewOrgSerializer, \
+    UpdateEmergencyAccessKeySerializer
 
 
 class EmergencyAccessPwdViewSet(APIBaseViewSet):
@@ -53,6 +55,8 @@ class EmergencyAccessPwdViewSet(APIBaseViewSet):
             self.serializer_class = InviteEmergencyAccessSerializer
         elif self.action == "password":
             self.serializer_class = PasswordEmergencyAccessSerializer
+        elif self.action == "update_key":
+            self.serializer_class = UpdateEmergencyAccessKeySerializer
         return super().get_serializer_class()
 
     def get_object(self):
@@ -312,6 +316,27 @@ class EmergencyAccessPwdViewSet(APIBaseViewSet):
                 )
 
         return Response(status=status.HTTP_200_OK, data={"success": True})
+
+    @action(methods=["put"], detail=True)
+    def update_key(self, request, *args, **kwargs):
+        """
+        The grantor replaces the stored key with a key wrapped with the grantee's post-quantum key
+        """
+        self.check_pwd_session_auth(request=request)
+        emergency_access = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            self.emergency_access_service.update_emergency_access_key(
+                emergency_access=emergency_access, key=serializer.validated_data.get("key")
+            )
+        except EmergencyAccessKeyInvalidException as e:
+            raise ValidationError(detail={"key": [str(e)]})
+        except EmergencyAccessRecoveryInProgressException:
+            return Response(status=status.HTTP_409_CONFLICT, data={
+                "code": "recovery_in_progress", "message": "A recovery is in progress", "details": {}
+            })
+        return Response(status=status.HTTP_200_OK, data={})
 
     @action(methods=["get"], detail=True)
     def public_key(self, request, *args, **kwargs):

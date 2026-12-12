@@ -94,13 +94,15 @@ class NotificationViewSet(APIBaseViewSet):
         serializer.is_valid(raise_exception=True)
 
         read = serializer.validated_data.get("read")
-        metadata = request.data.get("metadata") or {}
+        metadata = serializer.validated_data.get("metadata") or {}
         clicked = metadata.get("clicked")
+        added_emails = metadata.get("added_emails")
         try:
             updated_notification = self.notification_service.update_notification(
                 notification_id=notification.notification_id,
                 read=read,
-                clicked=clicked
+                clicked=clicked,
+                added_emails=added_emails
             )
         except NotificationDoesNotExistException:
             raise NotFound

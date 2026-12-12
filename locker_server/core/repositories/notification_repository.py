@@ -27,7 +27,8 @@ class NotificationRepository(ABC):
 
     # ------------------------ Update Notification resource --------------------- #
     @abstractmethod
-    def update_notification(self, notification_id: str, read: bool, clicked=None) -> Optional[Notification]:
+    def update_notification(self, notification_id: str, read: bool, clicked=None,
+                            added_emails: List[str] = None) -> Optional[Notification]:
         pass
 
     @abstractmethod

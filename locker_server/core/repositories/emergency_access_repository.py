@@ -42,6 +42,10 @@ class EmergencyAccessRepository(ABC):
         pass
 
     @abstractmethod
+    def update_key_encrypted(self, emergency_access: EmergencyAccess, key_encrypted: str) -> EmergencyAccess:
+        pass
+
+    @abstractmethod
     def initiate_emergency_access(self, emergency_access: EmergencyAccess):
         pass
 

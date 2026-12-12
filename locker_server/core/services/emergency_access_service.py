@@ -3,7 +3,8 @@ from typing import List, Optional
 from locker_server.core.entities.emergency_access.emergency_access import EmergencyAccess
 from locker_server.core.entities.user.user import User
 from locker_server.core.exceptions.emergency_access_exception import EmergencyAccessDoesNotExistException, \
-    EmergencyAccessGranteeExistedException, EmergencyAccessEmailExistedException
+    EmergencyAccessGranteeExistedException, EmergencyAccessEmailExistedException, \
+    EmergencyAccessRecoveryInProgressException, EmergencyAccessKeyInvalidException
 from locker_server.core.exceptions.user_exception import UserDoesNotExistException
 from locker_server.core.repositories.cipher_repository import CipherRepository
 from locker_server.core.repositories.device_repository import DeviceRepository
@@ -213,6 +214,19 @@ class EmergencyAccessService:
             "mail_user_ids": mail_user_ids,
             "notification_user_ids": notification_user_ids
         }
+
+    def update_emergency_access_key(self, emergency_access: EmergencyAccess, key: str) -> EmergencyAccess:
+        """
+        The grantor wraps their key again with the grantee's post-quantum key (post-quantum migration)
+        """
+        if emergency_access.status in [EMERGENCY_ACCESS_STATUS_RECOVERY_INITIATED, EMERGENCY_ACCESS_STATUS_RECOVERY_APPROVED]:
+            raise EmergencyAccessRecoveryInProgressException
+        if not emergency_access.key_encrypted:
+            raise EmergencyAccessKeyInvalidException("The contact has no key yet")
+        grantee = emergency_access.grantee
+        if not grantee or not grantee.pq_public_key:
+            raise EmergencyAccessKeyInvalidException("The grantee has no post-quantum key")
+        return self.emergency_access_repository.update_key_encrypted(emergency_access, key_encrypted=key)
 
     def confirm_emergency_access(self, emergency_access: EmergencyAccess, key: str = None):
         if emergency_access.status != EMERGENCY_ACCESS_STATUS_ACCEPTED:
