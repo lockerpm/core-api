@@ -857,9 +857,13 @@ class SharingService:
         if self.is_folder_sharing(sharing_id=sharing_id) is False:
             share_cipher = self.sharing_repository.get_share_cipher(sharing_id=sharing_id)
             self.user_repository.delete_sync_cache_data(user_id=member_user_id)
-            PwdSync(event=SYNC_EVENT_CIPHER_SHARE, user_ids=[member_user_id], team=sharing, add_all=True).send(data={
-                "id": share_cipher.cipher_id, "ids": [share_cipher.cipher_id], "action": SYNC_ACTION_DELETE
-            })
+            # The share can be empty: its cipher was deleted or moved out. The member still leaves, only the sync differs
+            if share_cipher:
+                PwdSync(event=SYNC_EVENT_CIPHER_SHARE, user_ids=[member_user_id], team=sharing, add_all=True).send(
+                    data={"id": share_cipher.cipher_id, "ids": [share_cipher.cipher_id], "action": SYNC_ACTION_DELETE}
+                )
+            else:
+                PwdSync(event=SYNC_EVENT_MEMBER_REMOVE, user_ids=[member_user_id]).send()
         # Else, share a folder
         else:
             share_collection = self.sharing_repository.get_share_collection(sharing_id=sharing_id)
