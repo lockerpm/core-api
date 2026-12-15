@@ -141,10 +141,31 @@ class GetUserByCodeTestCase(SimpleTestCase):
         repository.get_sso_configuration_by_identifier.return_value = sso_configuration
         return SSOConfigurationService(sso_configuration_repository=repository, user_repository=mock.Mock())
 
-    def get_user(self, service, allowed_hosts=None):
+    def get_user(self, service, allowed_hosts=None, **kwargs):
         return service.get_user_by_code(
-            sso_identifier="test", code="code", redirect_uri="https://web/sign-in", allowed_hosts=allowed_hosts
+            sso_identifier="test", code="code", redirect_uri="https://web/sign-in", allowed_hosts=allowed_hosts,
+            **kwargs
         )
+
+    def assert_requester_verify(self, expected, **kwargs):
+        responses = [
+            json_response(200, {"access_token": "at", "token_type": "Bearer"}),
+            json_response(200, {"email": "user@example.com", "name": "User"}),
+        ]
+        with resolve_to(PUBLIC_IP), mock.patch(
+                "locker_server.core.services.sso_configuration_service.requester", side_effect=responses
+        ) as requester:
+            self.get_user(self.service(), **kwargs)
+        self.assertEqual(requester.call_count, 2)
+        for call in requester.call_args_list:
+            self.assertIs(call.kwargs.get("verify"), expected)
+
+    def test_tls_is_verified_by_default(self):
+        self.assert_requester_verify(True)
+
+    def test_verify_tls_false_is_passed_to_both_requests(self):
+        # Self-hosted keeps skipping TLS verification for internal IdPs for now
+        self.assert_requester_verify(False, verify_tls=False)
 
     def test_service_does_not_read_django_settings(self):
         from locker_server.core.services import sso_configuration_service

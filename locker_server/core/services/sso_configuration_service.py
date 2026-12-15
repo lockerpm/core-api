@@ -54,7 +54,7 @@ class SSOConfigurationService:
         return self.sso_configuration_repository.destroy_sso_configuration()
 
     def get_user_by_code(self, sso_identifier: str, code: str, redirect_uri: str = None, proxies=None,
-                         allowed_hosts: List[str] = None):
+                         allowed_hosts: List[str] = None, verify_tls: bool = True):
         if sso_identifier:
             sso_configuration = self.sso_configuration_repository.get_sso_configuration_by_identifier(
                 identifier=sso_identifier
@@ -89,7 +89,7 @@ class SSOConfigurationService:
                 }
                 res = requester(
                     method="POST", url=token_endpoint, headers=headers, data_send=token_data, is_json=False, timeout=10,
-                    proxies=proxies, allow_redirects=False
+                    proxies=proxies, allow_redirects=False, verify=verify_tls
                 )
 
                 # res = requester(method="GET", url=token_endpoint)
@@ -102,7 +102,7 @@ class SSOConfigurationService:
                 user_res_header = {'Authorization': f"{token_type} {access_token}"}
                 user_res = requester(
                     method="GET", url=userinfo_endpoint, headers=user_res_header, timeout=5, proxies=proxies,
-                    allow_redirects=False
+                    allow_redirects=False, verify=verify_tls
                 )
                 if user_res.status_code == 200:
                     try:

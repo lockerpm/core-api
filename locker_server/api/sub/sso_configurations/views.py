@@ -34,7 +34,10 @@ class SSOConfigurationViewSet(APIBaseViewSet):
             code=validated_data.get("code"),
             redirect_uri=validated_data.get("redirect_uri") or f"{settings.LOCKER_WEB_URL}/sign-in",
             proxies=proxy,
-            allowed_hosts=settings.SSO_ALLOWED_HOSTS
+            allowed_hosts=settings.SSO_ALLOWED_HOSTS,
+            # TODO: Self-hosted keeps skipping TLS verification for now because of internal IdPs with private CAs.
+            #  Turn it on later and let them trust their CA through REQUESTS_CA_BUNDLE
+            verify_tls=not settings.SELF_HOSTED
         )
         return Response(status=status.HTTP_200_OK, data=user_data)
 
