@@ -66,7 +66,7 @@ class BackupCredentialPwdViewSet(APIBaseViewSet):
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
         keys = validated_data.get("keys", {})
-        main_master_password_hash = validated_data.pop("main_master_password_hash", None)
+        main_master_password_hash = validated_data.pop("main_master_password_hash")
         try:
             new_backup_credential = self.backup_credential_service.create_backup_credential(
                 current_user=user,
@@ -92,7 +92,7 @@ class BackupCredentialPwdViewSet(APIBaseViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
-        current_master_password_hash = validated_data.pop("current_master_password_hash", None)
+        current_master_password_hash = validated_data.pop("current_master_password_hash")
         try:
             self.backup_credential_service.update_backup_credential(
                 backup_credential_id=backup_credential.backup_credential_id,
