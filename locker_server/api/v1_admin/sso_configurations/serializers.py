@@ -1,5 +1,9 @@
+from urllib.parse import urlparse
+
+from django.conf import settings
 from rest_framework import serializers
 
+from locker_server.shared.utils.network import validate_outbound_https_url
 from locker_server.shared.constants.sso_provider import LIST_OAUTH2_BEHAVIOR, OAUTH2_BEHAVIOR_POST, \
     LIST_VALID_SSO_PROVIDERS, SSO_PROVIDER_OAUTH2
 
@@ -28,16 +32,47 @@ class DetailSSOConfigurationSerializer(serializers.Serializer):
 class OAuth2OptionSerializer(serializers.Serializer):
     client_id = serializers.CharField(required=True)
     client_secret = serializers.CharField(required=True)
-    authority = serializers.CharField(required=False)
-    authorization_endpoint = serializers.CharField(required=True)
-    token_endpoint = serializers.CharField(required=False)
+    authority = serializers.URLField(required=False)
+    authorization_endpoint = serializers.URLField(required=True)
+    token_endpoint = serializers.URLField(required=False)
     redirect_behavior = serializers.ChoiceField(choices=LIST_OAUTH2_BEHAVIOR, default=OAUTH2_BEHAVIOR_POST)
-    userinfo_endpoint = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-    metadata_url = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    userinfo_endpoint = serializers.URLField(required=False, allow_null=True, allow_blank=True)
+    metadata_url = serializers.URLField(required=False, allow_null=True, allow_blank=True)
     scopes = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     user_id_claim_types = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     email_claim_types = serializers.CharField(required=False, allow_null=True, allow_blank=True, default="email")
     name_claim_types = serializers.CharField(required=False, allow_null=True, allow_blank=True, default="name")
+
+    @staticmethod
+    def _require_https(value):
+        if value and urlparse(value).scheme != "https":
+            raise serializers.ValidationError("Only https urls are allowed")
+        return value
+
+    @staticmethod
+    def _require_outbound_url(value):
+        """ The backend calls this url, so it must not point to the internal network """
+        if not value:
+            return value
+        try:
+            return validate_outbound_https_url(value, allowed_hosts=settings.SSO_ALLOWED_HOSTS)
+        except ValueError as e:
+            raise serializers.ValidationError(str(e))
+
+    def validate_authority(self, value):
+        return self._require_https(value)
+
+    def validate_authorization_endpoint(self, value):
+        return self._require_https(value)
+
+    def validate_metadata_url(self, value):
+        return self._require_https(value)
+
+    def validate_token_endpoint(self, value):
+        return self._require_outbound_url(value)
+
+    def validate_userinfo_endpoint(self, value):
+        return self._require_outbound_url(value)
 
 
 class UpdateSSOConfigurationSerializer(serializers.Serializer):

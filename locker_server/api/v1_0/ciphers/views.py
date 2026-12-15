@@ -215,7 +215,14 @@ class CipherPwdViewSet(APIBaseViewSet):
         serializer.is_valid(raise_exception=True)
         cipher_detail = serializer.save()
         cipher_detail = json.loads(json.dumps(cipher_detail))
-        cipher = self._update_cipher(cipher_obj=cipher, cipher_data=cipher_detail)
+        cipher_detail["lastKnownRevisionDate"] = request.data.get("lastKnownRevisionDate")
+        try:
+            cipher = self._update_cipher(cipher_obj=cipher, cipher_data=cipher_detail)
+        except CipherRevisionConflictException:
+            # The share key was rotated: the client syncs and tries again
+            return Response(status=status.HTTP_409_CONFLICT, data={
+                "code": "revision_conflict", "message": "The item changed. Sync and try again", "details": {}
+            })
         self.user_service.delete_sync_cache_data(user_id=request.user.user_id)
         PwdSync(
             event=SYNC_EVENT_CIPHER_UPDATE,

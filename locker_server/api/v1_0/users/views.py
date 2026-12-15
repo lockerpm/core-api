@@ -22,7 +22,8 @@ from locker_server.core.exceptions.user_exception import UserDoesNotExistExcepti
     UserAuthBlockingEnterprisePolicyException, UserAuthFailedException, UserAuthBlockedEnterprisePolicyException, \
     UserIsLockedByEnterpriseException, UserEnterprisePlanExpiredException, UserBelongEnterpriseException, \
     User2FARequireException, UserAuthFailedPasswordlessRequiredException, UserCreationDeniedException, \
-    UserResetPasswordTokenInvalidException, UserFactor2IsNotActiveException, UserFactor2IsNotValidException
+    UserResetPasswordTokenInvalidException, UserFactor2IsNotActiveException, UserFactor2IsNotValidException, \
+    UserPQKeyAlreadyExistsException
 from locker_server.settings import locker_server_settings
 from locker_server.shared.constants.account import *
 from locker_server.shared.constants.ciphers import KDF_TYPE_PBKDF2_SHA256
@@ -41,7 +42,7 @@ from .serializers import UserMeSerializer, UserUpdateMeSerializer, UserRegisterS
     DeviceFcmSerializer, UserChangePasswordSerializer, UserCheckPasswordSerializer, \
     UserMasterPasswordHashSerializer, UpdateOnboardingProcessSerializer, \
     UserDeviceSerializer, PreloginSerializer, UserResetPasswordSerializer, UserSessionByOtpSerializer, \
-    UserAccessTokenSerializer, DetailUserSerializer, ListUserSerializer
+    UserAccessTokenSerializer, DetailUserSerializer, ListUserSerializer, UserPQKeysSerializer
 
 
 class UserPwdViewSet(APIBaseViewSet):
@@ -51,7 +52,7 @@ class UserPwdViewSet(APIBaseViewSet):
 
     def get_throttles(self):
         throttles = super().get_throttles()
-        if self.action == "check_password":
+        if self.action in ["check_password", "pq_keys"]:
             self.throttle_scope = "users.auth"
         return throttles
 
@@ -79,6 +80,8 @@ class UserPwdViewSet(APIBaseViewSet):
             self.serializer_class = UserChangePasswordSerializer
         elif self.action == "check_password":
             self.serializer_class = UserCheckPasswordSerializer
+        elif self.action == "pq_keys":
+            self.serializer_class = UserPQKeysSerializer
         elif self.action in ["delete_me", "purge_me", "revoke_all_sessions"]:
             self.serializer_class = UserMasterPasswordHashSerializer
         elif self.action == "onboarding_process":
@@ -161,7 +164,8 @@ class UserPwdViewSet(APIBaseViewSet):
                     "score": validated_data.get("score", 0),
                     "trial_plan": validated_data.get("trial_plan"),
                     "is_trial_promotion": validated_data.get("is_trial_promotion"),
-                    "enterprise_name": validated_data.get("enterprise_name")
+                    "enterprise_name": validated_data.get("enterprise_name"),
+                    "pq_keys": validated_data.get("pq_keys"),
                 }
             )
         except UserCreationDeniedException:
@@ -692,6 +696,33 @@ class UserPwdViewSet(APIBaseViewSet):
         return Response(status=status.HTTP_200_OK, data={"success": True})
 
     @action(methods=["post"], detail=False)
+    def pq_keys(self, request, *args, **kwargs):
+        """
+        Upload the post-quantum key pair of an existing user, once. An existing pair is never overwritten here
+        """
+        user = self.request.user
+        self.check_pwd_session_auth(request=request)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated_data = serializer.validated_data
+        try:
+            self.user_service.upload_pq_keys(
+                user=user,
+                master_password_hash=validated_data.get("master_password_hash"),
+                public_key=validated_data.get("public_key"),
+                encrypted_private_key=validated_data.get("encrypted_private_key"),
+            )
+        except UserAuthFailedException:
+            error_detail = refer_error(gen_error("0000"))
+            error_detail["details"] = {"master_password_hash": ["The master password is not correct"]}
+            return Response(status=status.HTTP_401_UNAUTHORIZED, data=error_detail)
+        except UserPQKeyAlreadyExistsException:
+            error_detail = refer_error(gen_error("0004"))
+            error_detail["details"] = {"non_field_errors": ["The user already has a post-quantum key pair"]}
+            return Response(status=status.HTTP_409_CONFLICT, data=error_detail)
+        return Response(status=status.HTTP_200_OK, data={})
+
+    @action(methods=["post"], detail=False)
     def delete_me(self, request, *args, **kwargs):
         user = self.request.user
         self.check_pwd_session_auth(request=request)
@@ -909,6 +940,7 @@ class UserPwdViewSet(APIBaseViewSet):
                 new_password=validated_data.get("new_password"),
                 new_key=validated_data.get("new_key"),
                 keys=keys,
+                pq_keys=validated_data.get("pq_keys"),
                 login_method=login_method,
                 secret=settings.SECRET_KEY,
                 **{

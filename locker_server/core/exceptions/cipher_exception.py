@@ -41,3 +41,8 @@ class StopCipherEmptyException(CipherException):
     """
     Not allow the stop cipher empty
     """
+
+class CipherRevisionConflictException(CipherException):
+    """
+    The cipher changed since the client read it (409 revision_conflict)
+    """

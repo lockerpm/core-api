@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from locker_server.api.v1_0.users.serializers import EncryptedPQPairKey
 from locker_server.core.entities.enterprise.member.enterprise_member import EnterpriseMember
 from locker_server.shared.constants.account import DEFAULT_KDF_ITERATIONS, DEFAULT_KDF_MEMORY, DEFAULT_KDF_PARALLELISM
 from locker_server.shared.constants.ciphers import KDF_TYPE, KDF_TYPE_PBKDF2_SHA256, KDF_TYPE_ARGON2ID
@@ -75,6 +76,7 @@ class CreateMemberSerializer(serializers.Serializer):
     kdf_parallelism = serializers.IntegerField(required=False, allow_null=True)
     key = serializers.CharField()
     keys = EncryptedPairKey(many=False)
+    pq_keys = EncryptedPQPairKey(many=False, required=False, allow_null=True)
     master_password_hint = serializers.CharField(required=False, allow_blank=True, max_length=128)
     master_password_score = serializers.FloatField(required=False, allow_null=True, default=0)
 

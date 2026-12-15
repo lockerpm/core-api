@@ -81,6 +81,7 @@ class SyncProfileSerializer(serializers.Serializer):
             "name": "",
             "key": instance.key,
             "private_key": instance.private_key,
+            "pq_private_key": instance.pq_encrypted_private_key,
             "master_password_hint": instance.master_password_hint,
             "organizations": organizations,
             "email_verified": True,

@@ -11,11 +11,14 @@ class AbstractTeamORM(models.Model):
     revision_date = models.FloatField(null=True)
     locked = models.BooleanField(default=False)
     business_name = models.CharField(max_length=128, blank=True, default="")
-    key = models.CharField(max_length=512, null=True)
+    # The team key encrypted for the owner: RSA (type 4) or post-quantum hybrid (type 7, ~2.5k chars)
+    key = models.TextField(null=True)
     default_collection_name = models.CharField(max_length=512, null=True)
     public_key = models.TextField(null=True)
     private_key = models.TextField(null=True)
     personal_share = models.BooleanField(default=False)
+    # The last time the owner rotated the key of this share (post-quantum migration)
+    key_rotation_date = models.FloatField(null=True)
 
     class Meta:
         abstract = True

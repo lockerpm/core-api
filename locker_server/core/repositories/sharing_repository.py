@@ -1,4 +1,4 @@
-from typing import Union, Dict, Optional, List
+from typing import Union, Dict, Optional, List, Callable
 from abc import ABC, abstractmethod
 
 from locker_server.core.entities.cipher.cipher import Cipher
@@ -84,6 +84,14 @@ class SharingRepository(ABC):
 
     @abstractmethod
     def leave_sharing(self, member: TeamMember) -> int:
+        pass
+
+    @abstractmethod
+    def rotate_sharing_key(self, sharing_id: str, request: Dict, build_plan: Callable) -> List[int]:
+        """
+        Replace the key of a personal share and its re-encrypted items in one transaction.
+        :return: the user ids of the removed members
+        """
         pass
 
     @abstractmethod

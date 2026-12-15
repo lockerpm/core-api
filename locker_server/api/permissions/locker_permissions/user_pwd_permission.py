@@ -13,7 +13,7 @@ class UserPwdPermission(APIPermission):
             except (AttributeError, IndexError):
                 return False
 
-        elif view.action in ["password_hint", "session", "session_by_otp", "check_password", "exist",
+        elif view.action in ["password_hint", "session", "session_by_otp", "exist",
                              "prelogin", "reset_password", "access_token"]:
             return True
         elif view.action in ["me", "passwordless_require", "onboarding_process",

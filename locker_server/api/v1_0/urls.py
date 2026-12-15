@@ -54,7 +54,7 @@ urlpatterns += [
     re_path(r'^users/me/delete$', views.UserPwdViewSet.as_view({'post': 'delete_me'})),
     re_path(r'^users/me/purge$', views.UserPwdViewSet.as_view({'post': 'purge_me'})),
     re_path(r'^users/me/password$', views.UserPwdViewSet.as_view({'post': 'password'})),
-    re_path(r'^users/me/check_password$', views.UserPwdViewSet.as_view({'post': 'check_password'})),
+    re_path(r'^users/me/pq_keys$', views.UserPwdViewSet.as_view({'post': 'pq_keys'})),
     re_path(r'^users/me/fcm_id$', views.UserPwdViewSet.as_view({'post': 'fcm_id'})),
     re_path(r'^users/me/devices$', views.UserPwdViewSet.as_view({'get': 'devices'})),
     re_path(r'^users/password_hint$', views.UserPwdViewSet.as_view({'post': 'password_hint'})),
@@ -154,6 +154,7 @@ urlpatterns += [
 
     re_path(r'^sharing/(?P<pk>[0-9]+)/folders/(?P<folder_id>[0-9a-z\-]+)/items$',
         views.SharingPwdViewSet.as_view({'post': 'add_item_share_folder', 'put': 'remove_item_share_folder'})),
+    re_path(r'^sharing/(?P<pk>[0-9]+)/rotate_key$', views.SharingPwdViewSet.as_view({'post': 'rotate_key'})),
     re_path(r'^sharing/my_share$', views.SharingPwdViewSet.as_view({'get': 'my_share'})),
 
 ]
@@ -192,6 +193,8 @@ urlpatterns += [
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)$', views.EmergencyAccessPwdViewSet.as_view({'delete': 'destroy'})),
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/reinvite$',
         views.EmergencyAccessPwdViewSet.as_view({'post': 'reinvite'})),
+    re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/key$',
+        views.EmergencyAccessPwdViewSet.as_view({'put': 'update_key'})),
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/public_key$',
         views.EmergencyAccessPwdViewSet.as_view({'get': 'public_key'})),
     re_path(r'^emergency_access/(?P<pk>[0-9a-z\-]+)/accept$',

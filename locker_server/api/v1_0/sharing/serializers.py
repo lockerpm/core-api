@@ -6,6 +6,7 @@ from locker_server.api.v1_0.ciphers.serializers import ItemFieldSerializer, Logi
     SecurityNoteVaultSerializer, CardVaultSerializer, IdentityVaultSerializer, CryptoAccountSerializer, \
     CryptoWalletSerializer, PasswordHistorySerializer, AttachmentSerializer
 from locker_server.shared.utils.app import get_cipher_detail_data
+from locker_server.shared.utils.pq_keys import is_pq_wrapped_key, PQ_WRAPPED_KEY_MAX_LENGTH
 
 
 class UserPublicKeySerializer(serializers.Serializer):
@@ -389,3 +390,102 @@ class AddItemShareFolderSerializer(serializers.Serializer):
 
 class InvitationGroupConfirmSerializer(serializers.Serializer):
     members = SharingGroupMemberSerializer(many=True)
+
+
+# ------------------------ Rotate the share key (post-quantum migration) --------------------- #
+def validate_pq_wrapped_key_field(value):
+    if not is_pq_wrapped_key(value):
+        raise serializers.ValidationError("The key must be a post-quantum wrapped key (type 7)")
+    return value
+
+
+class RotateCipherSerializer(CipherShareSerializer):
+    lastKnownRevisionDate = serializers.CharField(max_length=64)
+
+
+class RotateFolderSerializer(serializers.Serializer):
+    id = serializers.CharField(max_length=128)
+    name = serializers.CharField()
+    ciphers = RotateCipherSerializer(many=True, required=False)
+
+
+class RotateMemberKeySerializer(serializers.Serializer):
+    id = serializers.CharField(max_length=128)
+    key = serializers.CharField(max_length=PQ_WRAPPED_KEY_MAX_LENGTH, validators=[validate_pq_wrapped_key_field])
+
+
+class RotateGroupMemberKeySerializer(serializers.Serializer):
+    # The clients send the username (email). The gateway (cloud) or the view (self-hosted) adds the user id
+    username = serializers.CharField(max_length=255, required=False, allow_null=True)
+    user_id = serializers.IntegerField(required=False, allow_null=True)
+    key = serializers.CharField(max_length=PQ_WRAPPED_KEY_MAX_LENGTH, validators=[validate_pq_wrapped_key_field])
+
+
+class RotateGroupKeySerializer(serializers.Serializer):
+    id = serializers.CharField(max_length=128)
+    members = RotateGroupMemberKeySerializer(many=True)
+
+
+class RotateSharingKeySerializer(serializers.Serializer):
+    sharing_key = serializers.CharField(
+        max_length=PQ_WRAPPED_KEY_MAX_LENGTH, validators=[validate_pq_wrapped_key_field]
+    )
+    cipher = RotateCipherSerializer(many=False, required=False, allow_null=True)
+    folder = RotateFolderSerializer(many=False, required=False, allow_null=True)
+    members = RotateMemberKeySerializer(many=True, required=False)
+    groups = RotateGroupKeySerializer(many=True, required=False)
+    remove_members = serializers.ListField(
+        child=serializers.CharField(max_length=128), required=False, allow_empty=True
+    )
+
+    def validate(self, data):
+        cipher = data.get("cipher")
+        folder = data.get("folder")
+        if not cipher and not folder:
+            raise serializers.ValidationError(detail={
+                "cipher": ["The cipher or folder is required"],
+                "folder": ["The folder or cipher is required"]
+            })
+        if cipher and folder:
+            raise serializers.ValidationError(detail={
+                "cipher": ["Send a cipher or a folder, not both"],
+                "folder": ["Send a cipher or a folder, not both"]
+            })
+        return data
+
+    @staticmethod
+    def __get_rotated_cipher_data(cipher):
+        return {
+            "id": cipher.get("id"),
+            "type": cipher.get("type"),
+            "score": cipher.get("score", 0),
+            "reprompt": cipher.get("reprompt", 0),
+            "data": get_cipher_detail_data(cipher),
+            "password_history": cipher.get("password_history") or cipher.get("passwordHistory"),
+            "last_known_revision_date": cipher.get("lastKnownRevisionDate"),
+        }
+
+    def save(self, **kwargs):
+        validated_data = self.validated_data
+        cipher = validated_data.get("cipher")
+        folder = validated_data.get("folder")
+        return {
+            "sharing_key": validated_data.get("sharing_key"),
+            "cipher": self.__get_rotated_cipher_data(cipher) if cipher else None,
+            "folder": {
+                "id": folder.get("id"),
+                "name": folder.get("name"),
+                "ciphers": [self.__get_rotated_cipher_data(c) for c in folder.get("ciphers") or []]
+            } if folder else None,
+            "members": [{"id": m.get("id"), "key": m.get("key")} for m in validated_data.get("members") or []],
+            "groups": [
+                {
+                    "id": g.get("id"),
+                    "members": [
+                        {"username": gm.get("username"), "user_id": gm.get("user_id"), "key": gm.get("key")}
+                        for gm in g.get("members") or []
+                    ]
+                } for g in validated_data.get("groups") or []
+            ],
+            "remove_members": validated_data.get("remove_members") or [],
+        }

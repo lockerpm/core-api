@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from locker_server.shared.constants.account import LOGIN_METHOD_PASSWORD, LOGIN_METHOD_PASSWORDLESS
 from locker_server.shared.constants.emergency_access import EMERGENCY_ACCESS_TYPE_VIEW, EMERGENCY_ACCESS_TYPE_TAKEOVER
+from locker_server.shared.utils.pq_keys import get_key_type, is_pq_wrapped_key, PQ_WRAPPED_KEY_MAX_LENGTH
 
 
 class EmergencyAccessGranteeSerializer(serializers.ModelSerializer):
@@ -17,6 +18,8 @@ class EmergencyAccessGranteeSerializer(serializers.ModelSerializer):
             "type": instance.emergency_access_type,
             "wait_time_days": instance.wait_time_days,
             "key_encrypted": instance.key_encrypted,
+            # RSA (3, 4, 6) or post-quantum (7) copy of the grantor's key, None if there is no key yet
+            "key_type": get_key_type(instance.key_encrypted),
             "email": instance.email,
             "grantee_pwd_user_id": None,
         }
@@ -59,7 +62,8 @@ class InviteEmergencyAccessSerializer(serializers.Serializer):
     email = serializers.EmailField(allow_null=True, required=False, default=None)
     type = serializers.ChoiceField(choices=[EMERGENCY_ACCESS_TYPE_VIEW, EMERGENCY_ACCESS_TYPE_TAKEOVER])
     wait_time_days = serializers.IntegerField(min_value=1, max_value=90)
-    key = serializers.CharField(max_length=512, allow_null=True, required=False)
+    # The grantor's key encrypted with the grantee's public key: RSA (type 4) or post-quantum hybrid (type 7)
+    key = serializers.CharField(max_length=8192, allow_null=True, required=False)
 
     def validate(self, data):
         grantee_id = data.get("grantee_id")
@@ -82,3 +86,12 @@ class ViewOrgSerializer(serializers.Serializer):
             "key": instance.key,
         }
         return data
+
+
+class UpdateEmergencyAccessKeySerializer(serializers.Serializer):
+    key = serializers.CharField(max_length=PQ_WRAPPED_KEY_MAX_LENGTH)
+
+    def validate_key(self, value):
+        if not is_pq_wrapped_key(value):
+            raise serializers.ValidationError("The key must be a post-quantum wrapped key (type 7)")
+        return value

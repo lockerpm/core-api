@@ -1,3 +1,4 @@
+import json
 from typing import List, Optional
 
 from locker_server.api_orm.model_parsers.wrapper import get_model_parser
@@ -72,7 +73,8 @@ class NotificationORMRepository(NotificationRepository):
         )
 
     # ------------------------ Update Notification resource --------------------- #
-    def update_notification(self, notification_id: str, read: bool, clicked=None) -> Optional[Notification]:
+    def update_notification(self, notification_id: str, read: bool, clicked=None,
+                            added_emails: List[str] = None) -> Optional[Notification]:
         try:
             notification_orm = NotificationORM.objects.get(id=notification_id)
         except NotificationORM.DoesNotExist:
@@ -82,10 +84,15 @@ class NotificationORMRepository(NotificationRepository):
             notification_orm.read_time = now()
         else:
             notification_orm.read_time = None
-        if clicked is not None:
+        if clicked is not None or added_emails is not None:
             notification_metadata = notification_orm.get_metadata()
-            notification_metadata["clicked"] = clicked
-            notification_orm.metadata = notification_metadata
+            if clicked is not None:
+                notification_metadata["clicked"] = clicked
+            if added_emails is not None:
+                # The emails added so far to a group share (member_to_group_share): the notification stays open
+                notification_metadata["added_emails"] = added_emails
+            # The metadata column stores JSON text
+            notification_orm.metadata = json.dumps(notification_metadata)
         notification_orm.save()
         return ModelParser.notification_parser().parse_notification(notification_orm=notification_orm)
 

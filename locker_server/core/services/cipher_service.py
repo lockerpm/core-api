@@ -4,7 +4,7 @@ from locker_server.core.entities.cipher.cipher import Cipher
 from locker_server.core.entities.member.team_member import TeamMember
 from locker_server.core.entities.user.user import User
 from locker_server.core.exceptions.cipher_exception import FolderDoesNotExistException, CipherMaximumReachedException, \
-    CipherDoesNotExistException
+    CipherDoesNotExistException, CipherRevisionConflictException
 from locker_server.core.exceptions.collection_exception import CollectionDoesNotExistException, \
     CollectionCannotRemoveException, CollectionCannotAddException
 from locker_server.core.exceptions.team_exception import TeamDoesNotExistException, TeamLockedException
@@ -17,6 +17,7 @@ from locker_server.core.repositories.user_plan_repository import UserPlanReposit
 from locker_server.shared.constants.ciphers import CIPHER_TYPE_TOTP, CIPHER_TYPE_MASTER_PASSWORD
 from locker_server.shared.constants.members import *
 from locker_server.shared.utils.app import diff_list
+from locker_server.shared.utils.pq_keys import revision_date_is_before
 
 
 class CipherService:
@@ -169,6 +170,11 @@ class CipherService:
 
     def update_cipher(self, cipher: Cipher, user: User, cipher_data: Dict, view_action: str = None) -> Cipher:
         user_id = user.user_id
+        # The share key was rotated after the client read this item: the item may be encrypted with the old key
+        if cipher.team and cipher.team.key_rotation_date and revision_date_is_before(
+            cipher_data.get("lastKnownRevisionDate"), cipher.team.key_rotation_date
+        ):
+            raise CipherRevisionConflictException
         # Check the folder id
         self._validate_folder(user_id=user_id, folder_id=cipher_data.get("folderId"))
 

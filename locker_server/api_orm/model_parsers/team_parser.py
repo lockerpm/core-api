@@ -23,7 +23,8 @@ class TeamParser:
             default_collection_name=team_orm.default_collection_name,
             public_key=team_orm.public_key,
             private_key=team_orm.private_key,
-            personal_share=team_orm.personal_share
+            personal_share=team_orm.personal_share,
+            key_rotation_date=team_orm.key_rotation_date,
         )
 
     @classmethod

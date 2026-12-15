@@ -26,7 +26,7 @@ class SharingPwdPermission(APIPermission):
 
         elif view.action in ["update_role", "update_group_role", "invitation_confirm", "stop_share", "add_member",
                              "stop_share_cipher_folder", "delete_share_folder",
-                             "stop_share_folder", "remove_item_share_folder"]:
+                             "stop_share_folder", "remove_item_share_folder", "rotate_key"]:
             return role.name in [MEMBER_ROLE_OWNER]
 
         elif view.action in ["add_item_share_folder", "update_share_folder"]:

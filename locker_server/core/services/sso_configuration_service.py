@@ -13,6 +13,7 @@ from locker_server.core.repositories.user_repository import UserRepository
 from locker_server.shared.constants.sso_provider import SSO_PROVIDER_OAUTH2
 from locker_server.shared.external_services.requester.retry_requester import requester
 from locker_server.shared.log.cylog import CyLog
+from locker_server.shared.utils.network import validate_outbound_https_url
 
 
 class SSOConfigurationService:
@@ -52,7 +53,8 @@ class SSOConfigurationService:
     def destroy_sso_configuration(self):
         return self.sso_configuration_repository.destroy_sso_configuration()
 
-    def get_user_by_code(self, sso_identifier: str, code: str, redirect_uri: str = None, proxies=None):
+    def get_user_by_code(self, sso_identifier: str, code: str, redirect_uri: str = None, proxies=None,
+                         allowed_hosts: List[str] = None, verify_tls: bool = True):
         if sso_identifier:
             sso_configuration = self.sso_configuration_repository.get_sso_configuration_by_identifier(
                 identifier=sso_identifier
@@ -67,6 +69,15 @@ class SSOConfigurationService:
             sso_options = sso_configuration.sso_provider_options
             token_endpoint = sso_options.get("token_endpoint")
             userinfo_endpoint = sso_options.get("userinfo_endpoint")
+            # Check again before each call: configs saved before this check existed, or DNS changed since saving
+            try:
+                validate_outbound_https_url(token_endpoint, allowed_hosts=allowed_hosts)
+                validate_outbound_https_url(userinfo_endpoint, allowed_hosts=allowed_hosts)
+            except ValueError as e:
+                CyLog.warning(**{
+                    "message": f"[!] SSO endpoint is not allowed: {sso_configuration.identifier} - {e}"
+                })
+                return {}
             try:
                 headers = {'Content-Type': 'application/x-www-form-urlencoded'}
                 token_data = {
@@ -78,7 +89,7 @@ class SSOConfigurationService:
                 }
                 res = requester(
                     method="POST", url=token_endpoint, headers=headers, data_send=token_data, is_json=False, timeout=10,
-                    proxies=proxies
+                    proxies=proxies, allow_redirects=False, verify=verify_tls
                 )
 
                 # res = requester(method="GET", url=token_endpoint)
@@ -90,7 +101,8 @@ class SSOConfigurationService:
                     return {}
                 user_res_header = {'Authorization': f"{token_type} {access_token}"}
                 user_res = requester(
-                    method="GET", url=userinfo_endpoint, headers=user_res_header, timeout=5, proxies=proxies
+                    method="GET", url=userinfo_endpoint, headers=user_res_header, timeout=5, proxies=proxies,
+                    allow_redirects=False, verify=verify_tls
                 )
                 if user_res.status_code == 200:
                     try:
@@ -101,10 +113,13 @@ class SSOConfigurationService:
                                        f"{sso_configuration.identifier} {res.text}"
                         })
                         return {}
-                    user_data = user_info.copy()
-                    user_data["name"] = user_info.get(sso_options.get("name_claim_types") or "name")
-                    user_data["email"] = user_info.get(sso_options.get("email_claim_types") or "email")
-                    return user_data
+                    if not isinstance(user_info, dict):
+                        return {}
+                    # Return only the mapped claims, never the raw userinfo response.
+                    # `mail` is kept because the web client reads it to prefill the sign-in email
+                    email = user_info.get(sso_options.get("email_claim_types") or "email") or user_info.get("mail")
+                    name = user_info.get(sso_options.get("name_claim_types") or "name")
+                    return {"email": email, "name": name, "mail": email}
 
             except (requests.RequestException, requests.ConnectTimeout):
                 tb = traceback.format_exc()

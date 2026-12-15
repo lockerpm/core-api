@@ -11,7 +11,7 @@ class EmergencyAccessPwdPermission(APIPermission):
         user = request.user
 
         # obj is a EmergencyAsset object => Check user is a grantor or a grantee
-        if view.action in ["reinvite", "confirm", "approve", "reject"]:
+        if view.action in ["reinvite", "confirm", "approve", "reject", "update_key"]:
             return user.user_id == obj.grantor.user_id
         elif view.action in ["accept", "initiate", "view", "takeover", "password", "id_password"]:
             return obj.grantee and user.user_id == obj.grantee.user_id

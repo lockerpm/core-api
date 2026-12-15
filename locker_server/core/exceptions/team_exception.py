@@ -23,3 +23,21 @@ class TeamGroupDoesNotExistException(TeamException):
     """
     The sharing group does not exist
     """
+
+class SharingRotateInvalidException(TeamException):
+    """
+    The share key rotation request is not valid (400)
+    """
+    def __init__(self, details=None, message="The share key rotation is not valid"):
+        super().__init__(message)
+        self._details = details or {}
+
+    @property
+    def details(self):
+        return self._details
+
+
+class SharingMembersChangedException(TeamException):
+    """
+    A member who holds a key of the share is neither given a new key nor removed (409 members_changed)
+    """

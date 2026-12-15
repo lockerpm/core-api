@@ -825,6 +825,10 @@ class UserORMRepository(UserRepository):
         user_orm.key = user_update_data.get("key", user_orm.key)
         user_orm.public_key = user_update_data.get("public_key", user_orm.public_key)
         user_orm.private_key = user_update_data.get("private_key", user_orm.private_key)
+        user_orm.pq_public_key = user_update_data.get("pq_public_key", user_orm.pq_public_key)
+        user_orm.pq_encrypted_private_key = user_update_data.get(
+            "pq_encrypted_private_key", user_orm.pq_encrypted_private_key
+        )
         user_orm.master_password_hint = user_update_data.get("master_password_hint", user_orm.master_password_hint)
         user_orm.master_password_score = user_update_data.get("master_password_score", user_orm.master_password_score)
         user_orm.api_key = user_update_data.get("api_key", user_orm.api_key)
@@ -933,6 +937,13 @@ class UserORMRepository(UserRepository):
             user_orm.kdf_parallelism = kdf_parallelism
         user_orm.save()
 
+    def set_pq_keys_if_absent(self, user_id: int, pq_public_key: str, pq_encrypted_private_key: str) -> bool:
+        # A single conditional UPDATE: an existing post-quantum key pair is never overwritten, even by concurrent requests
+        updated = UserORM.objects.filter(user_id=user_id, pq_public_key__isnull=True).update(
+            pq_public_key=pq_public_key, pq_encrypted_private_key=pq_encrypted_private_key
+        )
+        return updated == 1
+
     def update_user_factor2(self, user_id: int, is_factor2: bool) -> Optional[User]:
         try:
             user_orm = UserORM.objects.get(user_id=user_id)
@@ -999,6 +1010,8 @@ class UserORMRepository(UserRepository):
         user_orm.key = None
         user_orm.public_key = None
         user_orm.private_key = None
+        user_orm.pq_public_key = None
+        user_orm.pq_encrypted_private_key = None
         user_orm.save()
 
     def revoke_all_sessions(self, user: User, exclude_sso_token_ids=None) -> User:

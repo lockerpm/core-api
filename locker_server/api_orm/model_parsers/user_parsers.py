@@ -30,6 +30,8 @@ class UserParser:
             key=user_orm.key,
             public_key=user_orm.public_key,
             private_key=user_orm.private_key,
+            pq_public_key=user_orm.pq_public_key,
+            pq_encrypted_private_key=user_orm.pq_encrypted_private_key,
             kdf=user_orm.kdf,
             kdf_iterations=user_orm.kdf_iterations,
             kdf_memory=user_orm.kdf_memory,
