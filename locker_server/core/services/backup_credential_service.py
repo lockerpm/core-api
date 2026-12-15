@@ -40,12 +40,12 @@ class BackupCredentialService:
 
     def create_backup_credential(self, current_user: User, keys: Dict,
                                  backup_credential_create_data: Dict,
-                                 main_master_password_hash: Optional[str] = None) -> Optional[BackupCredential]:
+                                 main_master_password_hash: str) -> Optional[BackupCredential]:
         user = self.user_repository.get_user_by_id(user_id=current_user.user_id)
         if not user:
             raise UserDoesNotExistException
-        # Optional: verify the main master password (backup credentials' master passwords are not accepted)
-        if main_master_password_hash is not None and \
+        # Verify the main master password (backup credentials' master passwords are not accepted)
+        if not main_master_password_hash or \
                 not self.auth_repository.check_main_master_password(user=user, raw_password=main_master_password_hash):
             raise UserPasswordInvalidException
         user_backup_credential_num = self.count_backup_credentials(**{
@@ -71,9 +71,9 @@ class BackupCredentialService:
         return deleted_backup_credential
 
     def update_backup_credential(self, backup_credential_id: str, update_data: Dict,
-                                 current_master_password_hash: Optional[str] = None) -> Optional[BackupCredential]:
-        # Optional: verify the current master password of this backup credential
-        if current_master_password_hash is not None and not self.backup_credential_repository.check_master_password(
+                                 current_master_password_hash: str) -> Optional[BackupCredential]:
+        # Verify the current master password of this backup credential
+        if not current_master_password_hash or not self.backup_credential_repository.check_master_password(
                 backup_credential_id=backup_credential_id, raw_password=current_master_password_hash
         ):
             raise UserPasswordInvalidException
