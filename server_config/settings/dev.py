@@ -333,6 +333,11 @@ try:
     REQUESTS_PROXY_SCHEMA = os.getenv("REQUESTS_PROXY_SCHEMA") or "http"
     REQUESTS_PROXY = os.getenv("REQUESTS_PROXY")
 
+    # SSO: hosts of an internal IdP that the backend may call although they resolve to non-public IPs
+    SSO_ALLOWED_HOSTS = [
+        h.strip().lower() for h in (os.getenv("SSO_ALLOWED_HOSTS") or "").split(",") if h.strip()
+    ]
+
     # Redis queue
     RQ_QUEUES = {
         'default': {

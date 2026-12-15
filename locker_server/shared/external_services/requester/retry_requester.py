@@ -14,7 +14,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
 def requester(method, url, headers=None, data_send=None, is_json=True, retry=False, max_retries=3, timeout=10,
-              proxies=None):
+              proxies=None, allow_redirects=True):
     if data_send is None:
         data_send = dict()
     if headers is None:
@@ -39,33 +39,40 @@ def requester(method, url, headers=None, data_send=None, is_json=True, retry=Fal
         try:
             res = None
             if method.lower() == "get":
-                res = requests.get(headers=headers, url=url, verify=False, timeout=timeout, proxies=proxies)
+                res = requests.get(headers=headers, url=url, verify=False, timeout=timeout, proxies=proxies,
+                                   allow_redirects=allow_redirects)
             elif method.lower() == "post":
                 if is_json is True:
                     res = requests.post(
-                        headers=headers, url=url, json=data_send, verify=False, timeout=timeout, proxies=proxies
+                        headers=headers, url=url, json=data_send, verify=False, timeout=timeout, proxies=proxies,
+                        allow_redirects=allow_redirects
                     )
                 else:
                     res = requests.post(
-                        headers=headers, url=url, data=data_send, verify=False, timeout=timeout, proxies=proxies
+                        headers=headers, url=url, data=data_send, verify=False, timeout=timeout, proxies=proxies,
+                        allow_redirects=allow_redirects
                     )
             elif method.lower() == "put":
                 if is_json:
                     res = requests.put(
-                        headers=headers, url=url, json=data_send, verify=False, timeout=timeout, proxies=proxies
+                        headers=headers, url=url, json=data_send, verify=False, timeout=timeout, proxies=proxies,
+                        allow_redirects=allow_redirects
                     )
                 else:
                     res = requests.put(
-                        headers=headers, url=url, data=data_send, verify=False, timeout=timeout, proxies=proxies
+                        headers=headers, url=url, data=data_send, verify=False, timeout=timeout, proxies=proxies,
+                        allow_redirects=allow_redirects
                     )
             elif method.lower() == "delete":
                 if is_json is True:
                     res = requests.delete(
-                        headers=headers, url=url, json=data_send, verify=False, timeout=timeout, proxies=proxies
+                        headers=headers, url=url, json=data_send, verify=False, timeout=timeout, proxies=proxies,
+                        allow_redirects=allow_redirects
                     )
                 else:
                     res = requests.delete(
-                        headers=headers, url=url, data=data_send, verify=False, timeout=timeout, proxies=proxies
+                        headers=headers, url=url, data=data_send, verify=False, timeout=timeout, proxies=proxies,
+                        allow_redirects=allow_redirects
                     )
             if res is None:
                 res = Response()

@@ -33,7 +33,8 @@ class SSOConfigurationViewSet(APIBaseViewSet):
             sso_identifier=validated_data.get("sso_identifier"),
             code=validated_data.get("code"),
             redirect_uri=validated_data.get("redirect_uri") or f"{settings.LOCKER_WEB_URL}/sign-in",
-            proxies=proxy
+            proxies=proxy,
+            allowed_hosts=settings.SSO_ALLOWED_HOSTS
         )
         return Response(status=status.HTTP_200_OK, data=user_data)
 
