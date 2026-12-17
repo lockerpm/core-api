@@ -437,7 +437,12 @@ class SharingPwdViewSet(APIBaseViewSet):
                 raise NotFound
         except TeamMemberDoesNotExistException:
             raise NotFound
-        result = self.sharing_service.invitation_confirm(user=user, sharing_invitation=member, key=key)
+        try:
+            result = self.sharing_service.invitation_confirm(
+                user=user, sharing_invitation=member, key=key, key_id=self.get_share_key_id()
+            )
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         return Response(status=status.HTTP_200_OK, data=result)
 
     @action(methods=["put"], detail=False)
@@ -488,10 +493,13 @@ class SharingPwdViewSet(APIBaseViewSet):
         members_data = serializer.validated_data.get("members") or []
         try:
             self.sharing_service.invitation_group_confirm(
-                user=user, sharing=personal_share, group_id=group_id, members=members_data
+                user=user, sharing=personal_share, group_id=group_id, members=members_data,
+                key_id=self.get_share_key_id()
             )
         except TeamGroupDoesNotExistException:
             raise NotFound
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         return Response(status=status.HTTP_200_OK, data={"success": True})
 
     @action(methods=["put"], detail=False)
@@ -546,16 +554,12 @@ class SharingPwdViewSet(APIBaseViewSet):
         except SharingRotateInvalidException as e:
             raise ValidationError(detail=e.details)
         except SharingMembersChangedException:
-            return self._conflict_response(code="members_changed",
-                                           message="The members of the share changed. Sync and try again")
+            return self.conflict_response(code="members_changed",
+                                          message="The members of the share changed. Sync and try again")
         except CipherRevisionConflictException:
-            return self._conflict_response(code="revision_conflict",
-                                           message="An item of the share changed. Sync and try again")
+            return self.conflict_response(code="revision_conflict",
+                                          message="An item of the share changed. Sync and try again")
         return Response(status=status.HTTP_200_OK, data={})
-
-    @staticmethod
-    def _conflict_response(code: str, message: str):
-        return Response(status=status.HTTP_409_CONFLICT, data={"code": code, "message": message, "details": {}})
 
     @action(methods=["get"], detail=False)
     def my_share(self, request, *args, **kwargs):
@@ -681,10 +685,12 @@ class SharingPwdViewSet(APIBaseViewSet):
 
         try:
             result = self.sharing_service.add_member(
-                user=user, sharing=personal_share, members=members, groups=groups
+                user=user, sharing=personal_share, members=members, groups=groups, key_id=self.get_share_key_id()
             )
         except CollectionDoesNotExistException:
             raise NotFound
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         except EnterpriseGroupDoesNotExistException:
             raise ValidationError(detail={"groups": {"id": ["The group id does not exist"]}})
         except TeamMemberDoesNotExistException:
@@ -717,10 +723,13 @@ class SharingPwdViewSet(APIBaseViewSet):
 
         try:
             collection = self.sharing_service.update_share_folder(
-                user=user, sharing=personal_share, folder_id=kwargs.get("folder_id"), new_name=name
+                user=user, sharing=personal_share, folder_id=kwargs.get("folder_id"), new_name=name,
+                key_id=self.get_share_key_id()
             )
         except CollectionDoesNotExistException:
             raise NotFound
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         return Response(status=200, data={"id": collection.collection_id})
 
     @action(methods=["post"], detail=False)
@@ -779,7 +788,8 @@ class SharingPwdViewSet(APIBaseViewSet):
 
         try:
             self.sharing_service.add_item_share_folder(
-                user=user, sharing=personal_share, folder_id=kwargs.get("folder_id"), cipher=cipher_data
+                user=user, sharing=personal_share, folder_id=kwargs.get("folder_id"), cipher=cipher_data,
+                key_id=self.get_share_key_id()
             )
         except CollectionDoesNotExistException:
             raise ValidationError(detail={"folder": ["The folder does not exist"]})
@@ -787,6 +797,8 @@ class SharingPwdViewSet(APIBaseViewSet):
             raise ValidationError(detail={"cipher": {"id": ["The cipher id does not exist"]}})
         except CipherBelongTeamException:
             raise ValidationError({"non_field_errors": [gen_error("5000")]})
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         return Response(status=status.HTTP_200_OK, data={"success": True})
 
     @action(methods=["put"], detail=False)
@@ -801,10 +813,13 @@ class SharingPwdViewSet(APIBaseViewSet):
 
         try:
             self.sharing_service.remove_item_share_folder(
-                user=user, sharing=personal_share, folder_id=kwargs.get("folder_id"), cipher=cipher_data
+                user=user, sharing=personal_share, folder_id=kwargs.get("folder_id"), cipher=cipher_data,
+                key_id=self.get_share_key_id()
             )
         except CollectionDoesNotExistException:
             raise ValidationError(detail={"folder": ["The folder does not exist"]})
         except CipherDoesNotExistException:
             raise ValidationError(detail={"cipher": {"id": ["The cipher id does not exist"]}})
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         return Response(status=status.HTTP_200_OK, data={"success": True})

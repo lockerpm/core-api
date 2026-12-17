@@ -224,6 +224,11 @@ class CipherORMRepository(CipherRepository):
             return None
         return ModelParser.cipher_parser().parse_cipher(cipher_orm=cipher_orm)
 
+    def get_revision_date_for_update(self, cipher_id: str) -> Optional[float]:
+        return CipherORM.objects.select_for_update().filter(id=cipher_id).values_list(
+            'revision_date', flat=True
+        ).first()
+
     def get_user_folder(self, user_id: int, folder_id: str) -> Optional[Folder]:
         try:
             folder_orm = FolderORM.objects.get(user_id=user_id, id=folder_id)

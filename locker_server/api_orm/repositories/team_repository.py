@@ -1,12 +1,18 @@
-from typing import Union, Dict, Optional, List
+from typing import Union, Dict, Optional, List, Callable, TypeVar
 from abc import ABC, abstractmethod
+
+from django.db import transaction
 
 from locker_server.api_orm.model_parsers.wrapper import get_model_parser
 from locker_server.api_orm.models.wrapper import get_team_model, get_collection_model, get_team_member_model
 from locker_server.core.entities.team.collection import Collection
 from locker_server.core.entities.team.team import Team
+from locker_server.core.exceptions.team_exception import SharingKeyChangedException
 from locker_server.core.repositories.team_repository import TeamRepository
 from locker_server.shared.constants.members import MEMBER_ROLE_OWNER
+from locker_server.shared.utils.pq_keys import share_key_id_matches
+
+T = TypeVar("T")
 
 TeamORM = get_team_model()
 TeamMemberORM = get_team_member_model()
@@ -80,6 +86,16 @@ class TeamORMRepository(TeamRepository):
     # ------------------------ Create PMPlan resource --------------------- #
 
     # ------------------------ Update PMPlan resource --------------------- #
+    def run_locked_share_write(self, team_id: Optional[str], key_id: Optional[str], write: Callable[[], T]) -> T:
+        with transaction.atomic():
+            if team_id:
+                # Lock order: the share, then its ciphers (the same order as the key rotation)
+                stored_key_id = TeamORM.objects.select_for_update().filter(id=team_id).values_list(
+                    'key_id', flat=True
+                ).first()
+                if not share_key_id_matches(stored_key_id, key_id):
+                    raise SharingKeyChangedException
+            return write()
 
     # ------------------------ Delete PMPlan resource --------------------- #
     def delete_multiple_teams(self, team_ids: List[str]):

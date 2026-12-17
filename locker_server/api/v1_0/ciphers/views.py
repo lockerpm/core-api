@@ -11,7 +11,8 @@ from locker_server.api.v1_0.sync.serializers import SyncCipherSerializer
 from locker_server.core.exceptions.cipher_exception import *
 from locker_server.core.exceptions.collection_exception import CollectionDoesNotExistException, \
     CollectionCannotRemoveException, CollectionCannotAddException
-from locker_server.core.exceptions.team_exception import TeamLockedException, TeamDoesNotExistException
+from locker_server.core.exceptions.team_exception import TeamLockedException, TeamDoesNotExistException, \
+    SharingKeyChangedException
 from locker_server.core.exceptions.team_member_exception import OnlyAllowOwnerUpdateException
 from locker_server.shared.constants.ciphers import CIPHER_TYPE_MASTER_PASSWORD, IMMUTABLE_CIPHER_TYPES
 from locker_server.shared.error_responses.error import gen_error
@@ -68,7 +69,12 @@ class CipherPwdViewSet(APIBaseViewSet):
         cipher_detail = serializer.save()
         cipher_detail = json.loads(json.dumps(cipher_detail))
 
-        new_cipher = self._create_new_cipher(cipher_data=cipher_detail, check_plan=True)
+        try:
+            new_cipher = self._create_new_cipher(
+                cipher_data=cipher_detail, check_plan=True, key_id=self.get_share_key_id()
+            )
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         # Clear sync data
         self.user_service.delete_sync_cache_data(user_id=user.user_id)
         # Send sync message
@@ -77,13 +83,14 @@ class CipherPwdViewSet(APIBaseViewSet):
         )
         return Response(status=status.HTTP_200_OK, data={"id": new_cipher.cipher_id})
 
-    def _create_new_cipher(self, cipher_data, check_plan=True):
+    def _create_new_cipher(self, cipher_data, check_plan=True, key_id=None):
         try:
             master_pwd_item_obj = self.cipher_service.get_master_pwd_item(user_id=self.request.user.user_id)
             if cipher_data.get("type") in [CIPHER_TYPE_MASTER_PASSWORD] and master_pwd_item_obj:
                 raise ValidationError(detail={"type": ["This type is not valid"]})
             new_cipher = self.cipher_service.create_cipher(
-                user=self.request.user, cipher_data=cipher_data, check_plan=check_plan, view_action="create"
+                user=self.request.user, cipher_data=cipher_data, check_plan=check_plan, view_action="create",
+                key_id=key_id
             )
             return new_cipher
         except FolderDoesNotExistException:
@@ -217,12 +224,12 @@ class CipherPwdViewSet(APIBaseViewSet):
         cipher_detail = json.loads(json.dumps(cipher_detail))
         cipher_detail["lastKnownRevisionDate"] = request.data.get("lastKnownRevisionDate")
         try:
-            cipher = self._update_cipher(cipher_obj=cipher, cipher_data=cipher_detail)
+            cipher = self._update_cipher(cipher_obj=cipher, cipher_data=cipher_detail, key_id=self.get_share_key_id())
         except CipherRevisionConflictException:
-            # The share key was rotated: the client syncs and tries again
-            return Response(status=status.HTTP_409_CONFLICT, data={
-                "code": "revision_conflict", "message": "The item changed. Sync and try again", "details": {}
-            })
+            # The item changed after the client read it (e.g. the share key was rotated): the client syncs and retries
+            return self.conflict_response(code="revision_conflict", message="The item changed. Sync and try again")
+        except SharingKeyChangedException:
+            return self.share_key_changed_response()
         self.user_service.delete_sync_cache_data(user_id=request.user.user_id)
         PwdSync(
             event=SYNC_EVENT_CIPHER_UPDATE,
@@ -233,10 +240,11 @@ class CipherPwdViewSet(APIBaseViewSet):
         data = SyncCipherSerializer(cipher, many=False, context={"user": request.user}).data
         return Response(status=status.HTTP_200_OK, data=camel_snake_data(data, snake_to_camel=True))
 
-    def _update_cipher(self, cipher_obj, cipher_data):
+    def _update_cipher(self, cipher_obj, cipher_data, key_id=None):
         try:
             return self.cipher_service.update_cipher(
-                cipher=cipher_obj, user=self.request.user, cipher_data=cipher_data, view_action="update"
+                cipher=cipher_obj, user=self.request.user, cipher_data=cipher_data, view_action="update",
+                key_id=key_id
             )
         except FolderDoesNotExistException:
             raise ValidationError(detail={"folderId": ["This folder does not exist"]})

@@ -1,3 +1,6 @@
+import base64
+import binascii
+import hmac
 import re
 from datetime import datetime
 from typing import Dict, Optional
@@ -87,3 +90,32 @@ def revision_date_is_before(client_value: Optional[str], timestamp: Optional[flo
     if client_date is None or stored_date is None:
         return False
     return client_date < stored_date
+
+
+# ------------------------ The ID of a share key (key_id) --------------------- #
+SHARE_KEY_ID_BYTES = 16
+SHARE_KEY_ID_LENGTH = 24
+
+
+def is_valid_share_key_id(value: Optional[str]) -> bool:
+    """
+    The clients derive a 16-byte ID from the share key (one-way) and send it as base64 (24 chars)
+    """
+    if not value or not isinstance(value, str) or len(value) != SHARE_KEY_ID_LENGTH:
+        return False
+    try:
+        return len(base64.b64decode(value, validate=True)) == SHARE_KEY_ID_BYTES
+    except (binascii.Error, ValueError):
+        return False
+
+
+def share_key_id_matches(stored_key_id: Optional[str], sent_key_id: Optional[str]) -> bool:
+    """
+    A share without a key ID (never rotated) is not checked. Otherwise the request must send the same ID:
+    a missing value is a mismatch
+    """
+    if not stored_key_id:
+        return True
+    if not sent_key_id or not isinstance(sent_key_id, str):
+        return False
+    return hmac.compare_digest(stored_key_id.encode(), sent_key_id.encode())

@@ -41,3 +41,9 @@ class SharingMembersChangedException(TeamException):
     """
     A member who holds a key of the share is neither given a new key nor removed (409 members_changed)
     """
+
+
+class SharingKeyChangedException(TeamException):
+    """
+    The share key was rotated: the request does not send the ID of the current key (409 share_key_changed)
+    """

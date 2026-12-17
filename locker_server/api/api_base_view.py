@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
+from rest_framework import status
+from rest_framework.response import Response
 
 from locker_server.shared.general_view import AppGeneralViewSet
 from locker_server.containers.containers import *
@@ -84,3 +86,23 @@ class APIBaseViewSet(AppGeneralViewSet):
         if settings.SELF_HOSTED:
             return get_ip_by_request(request=self.request)
         return self.request.data.get("ip") or get_ip_by_request(request=self.request)
+
+    def get_share_key_id(self):
+        """
+        The ID of the share key the client holds (base64 of 16 bytes), checked on the writes to a rotated share
+        """
+        data = self.request.data if isinstance(self.request.data, dict) else {}
+        key_id = data.get("key_id") or data.get("keyId")
+        return key_id if isinstance(key_id, str) else None
+
+    @staticmethod
+    def conflict_response(code: str, message: str):
+        """
+        409: the client syncs and tries again
+        """
+        return Response(status=status.HTTP_409_CONFLICT, data={"code": code, "message": message, "details": {}})
+
+    def share_key_changed_response(self):
+        return self.conflict_response(
+            code="share_key_changed", message="The key of the share changed. Sync and try again"
+        )

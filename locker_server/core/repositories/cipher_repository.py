@@ -51,6 +51,13 @@ class CipherRepository(ABC):
         pass
 
     @abstractmethod
+    def get_revision_date_for_update(self, cipher_id: str) -> Optional[float]:
+        """
+        The stored revision date of the cipher, with the row locked until the end of the transaction
+        """
+        pass
+
+    @abstractmethod
     def get_user_folder(self, user_id: int, folder_id: str) -> Optional[Folder]:
         pass
 

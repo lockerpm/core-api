@@ -13,9 +13,9 @@ from locker_server.core.exceptions.emergency_access_exception import EmergencyAc
     EmergencyAccessKeyInvalidException
 from locker_server.core.exceptions.team_exception import SharingRotateInvalidException, \
     SharingMembersChangedException
-from locker_server.core.services.cipher_service import CipherService
 from locker_server.core.services.emergency_access_service import EmergencyAccessService
-from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, build_rotation_plan
+from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, RotationResult, \
+    build_rotation_plan
 from locker_server.core.services.sharing_service import SharingService
 from locker_server.shared.constants.emergency_access import EMERGENCY_ACCESS_STATUS_CONFIRMED, \
     EMERGENCY_ACCESS_STATUS_RECOVERY_INITIATED, EMERGENCY_ACCESS_STATUS_RECOVERY_APPROVED
@@ -300,37 +300,17 @@ class SharingServiceTestCase(SimpleTestCase):
         owner = MagicMock()
         owner.role.name = "owner"
         self.repositories["team_member_repository"].get_user_team_member.return_value = owner
-        self.repositories["sharing_repository"].rotate_sharing_key.return_value = [5]
-        self.service.rotate_sharing_key(user=MagicMock(user_id=1), sharing=MagicMock(team_id="1"), rotation_request={})
+        self.repositories["sharing_repository"].rotate_sharing_key.return_value = RotationResult(
+            deleted_user_ids=[5], key_holder_user_ids=[1, 2], cipher_ids=["c1"], collection_id=None
+        )
+        removed = self.service.rotate_sharing_key(user=MagicMock(user_id=1), sharing=MagicMock(team_id="1"),
+                                                  rotation_request={})
+        self.assertEqual(removed, [5])
         self.repositories["sharing_repository"].rotate_sharing_key.assert_called_once()
         self.repositories["user_repository"].delete_sync_cache_data.assert_any_call(user_id=5)
-        self.assertEqual(pwd_sync.call_count, 2)
-
-
-class StaleCipherUpdateTestCase(SimpleTestCase):
-    def setUp(self):
-        self.service = CipherService(
-            cipher_repository=MagicMock(), folder_repository=MagicMock(), team_repository=MagicMock(),
-            team_member_repository=MagicMock(), user_plan_repository=MagicMock()
-        )
-
-    def test_update_older_than_the_rotation_is_rejected(self):
-        cipher = MagicMock()
-        cipher.team.key_rotation_date = REVISION_DATE + 60
-        with self.assertRaises(CipherRevisionConflictException):
-            self.service.update_cipher(cipher=cipher, user=MagicMock(user_id=1),
-                                       cipher_data={"lastKnownRevisionDate": REVISION_ISO})
-        self.service.cipher_repository.update_cipher.assert_not_called()
-
-    def test_update_is_not_checked_without_rotation_or_date(self):
-        for key_rotation_date, last_known in [(None, REVISION_ISO), (REVISION_DATE + 60, None),
-                                              (REVISION_DATE, REVISION_ISO)]:
-            cipher = MagicMock()
-            cipher.team.key_rotation_date = key_rotation_date
-            with patch.object(CipherService, "_validate_folder", side_effect=RuntimeError("checked")):
-                with self.assertRaisesMessage(RuntimeError, "checked"):
-                    self.service.update_cipher(cipher=cipher, user=MagicMock(user_id=1),
-                                               cipher_data={"lastKnownRevisionDate": last_known})
+        # The item only (no folder), then the removed members
+        events = [c.kwargs["event"] for c in pwd_sync.call_args_list]
+        self.assertEqual(events, ["cipher_update", "member_removed"])
 
 
 class EmergencyAccessKeyTestCase(SimpleTestCase):

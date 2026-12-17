@@ -6,7 +6,8 @@ from locker_server.api.v1_0.ciphers.serializers import ItemFieldSerializer, Logi
     SecurityNoteVaultSerializer, CardVaultSerializer, IdentityVaultSerializer, CryptoAccountSerializer, \
     CryptoWalletSerializer, PasswordHistorySerializer, AttachmentSerializer
 from locker_server.shared.utils.app import get_cipher_detail_data
-from locker_server.shared.utils.pq_keys import is_pq_wrapped_key, PQ_WRAPPED_KEY_MAX_LENGTH
+from locker_server.shared.utils.pq_keys import is_pq_wrapped_key, PQ_WRAPPED_KEY_MAX_LENGTH, is_valid_share_key_id, \
+    SHARE_KEY_ID_LENGTH
 
 
 class UserPublicKeySerializer(serializers.Serializer):
@@ -399,6 +400,12 @@ def validate_pq_wrapped_key_field(value):
     return value
 
 
+def validate_share_key_id_field(value):
+    if value is not None and not is_valid_share_key_id(value):
+        raise serializers.ValidationError("The key ID must be the base64 of 16 bytes")
+    return value
+
+
 class RotateCipherSerializer(CipherShareSerializer):
     lastKnownRevisionDate = serializers.CharField(max_length=64)
 
@@ -436,6 +443,10 @@ class RotateSharingKeySerializer(serializers.Serializer):
     groups = RotateGroupKeySerializer(many=True, required=False)
     remove_members = serializers.ListField(
         child=serializers.CharField(max_length=128), required=False, allow_empty=True
+    )
+    # The ID of the new key (base64 of 16 bytes). The writes to the share must send it. Missing: not checked
+    key_id = serializers.CharField(
+        max_length=SHARE_KEY_ID_LENGTH, required=False, allow_null=True, validators=[validate_share_key_id_field]
     )
 
     def validate(self, data):
@@ -488,4 +499,5 @@ class RotateSharingKeySerializer(serializers.Serializer):
                 } for g in validated_data.get("groups") or []
             ],
             "remove_members": validated_data.get("remove_members") or [],
+            "key_id": validated_data.get("key_id"),
         }

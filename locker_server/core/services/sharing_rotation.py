@@ -47,6 +47,20 @@ class RotationPlan:
     # Cipher id => cipher data (same shape as the share cipher data)
     ciphers: Dict[str, Dict]
     folder_name: Optional[str] = None
+    # The ID of the new share key, checked on every write. None: the writes are not checked
+    key_id: Optional[str] = None
+
+
+@dataclass
+class RotationResult:
+    # The user ids of the removed members
+    deleted_user_ids: List[int]
+    # The user ids of the members (owner included) who hold a copy of the new key
+    key_holder_user_ids: List[int]
+    # The re-encrypted items: every cipher of the share
+    cipher_ids: List[str]
+    # The collection id if the share is a folder
+    collection_id: Optional[str] = None
 
 
 def _str_id(value) -> str:
@@ -164,4 +178,5 @@ def build_rotation_plan(state: RotationState, request: Dict) -> RotationPlan:
         moved_to_group_member_ids=moved_to_group_member_ids,
         ciphers=ciphers,
         folder_name=folder.get("name") if folder else None,
+        key_id=request.get("key_id"),
     )
