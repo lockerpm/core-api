@@ -297,10 +297,11 @@ class RotationKeyIdTestCase(SimpleTestCase):
         serializer = RotateSharingKeySerializer(data=self._data(key_id=KEY_ID))
         self.assertTrue(serializer.is_valid(), serializer.errors)
         self.assertEqual(serializer.save()["key_id"], KEY_ID)
-        # Optional: an older client does not send it
-        serializer = RotateSharingKeySerializer(data=self._data())
-        self.assertTrue(serializer.is_valid(), serializer.errors)
-        self.assertIsNone(serializer.save()["key_id"])
+        # Required: a missing or null key ID is rejected
+        for data in [self._data(), self._data(key_id=None)]:
+            serializer = RotateSharingKeySerializer(data=data)
+            self.assertFalse(serializer.is_valid())
+            self.assertIn("key_id", serializer.errors)
         for key_id in ["not base64!", base64.b64encode(b"short").decode(), ""]:
             self.assertFalse(RotateSharingKeySerializer(data=self._data(key_id=key_id)).is_valid(), key_id)
 

@@ -25,6 +25,7 @@ from locker_server.shared.utils.pq_keys import get_key_type, is_pq_wrapped_key, 
 
 
 PQ_KEY = "7.aGVsbG8=|d29ybGQ=|Zm9v|YmFy"
+KEY_ID = "MDEyMzQ1Njc4OWFiY2RlZg=="
 RSA_KEY = "4.cnNhLWtleQ=="
 OLD_RSA_KEY = "cnNhLWtleS13aXRob3V0LXByZWZpeA=="
 REVISION_DATE = 1765533600
@@ -188,6 +189,7 @@ class RotateSharingKeySerializerTestCase(SimpleTestCase):
             "members": [{"id": "m1", "key": PQ_KEY}],
             "groups": [{"id": "eg1", "members": [{"username": "a@example.com", "key": PQ_KEY}]}],
             "remove_members": ["m2"],
+            "key_id": KEY_ID,
         }
         data.update(overrides)
         return data
@@ -218,14 +220,17 @@ class RotateSharingKeySerializerTestCase(SimpleTestCase):
 
 @override_settings(SELF_HOSTED=False)
 class RotateKeyViewTestCase(SimpleTestCase):
-    def _post(self, side_effect=None):
+    def _post(self, side_effect=None, key_id=KEY_ID):
         service = MagicMock()
         service.rotate_sharing_key.side_effect = side_effect
         view = SharingPwdViewSet.as_view({"post": "rotate_key"})
-        request = APIRequestFactory().post("/v3/cystack_platform/pm/sharing/1/rotate_key", {
+        data = {
             "sharing_key": PQ_KEY,
             "cipher": {"id": "c1", "type": 1, "name": "2.x", "notes": None, "lastKnownRevisionDate": REVISION_ISO},
-        }, format="json")
+        }
+        if key_id is not None:
+            data["key_id"] = key_id
+        request = APIRequestFactory().post("/v3/cystack_platform/pm/sharing/1/rotate_key", data, format="json")
         force_authenticate(request, user=MagicMock(user_id=1), token=MagicMock())
         with patch.object(SharingPwdViewSet, "sharing_service", service), \
                 patch.object(SharingPwdViewSet, "get_personal_share", return_value=MagicMock(team_id="1")), \
@@ -238,6 +243,13 @@ class RotateKeyViewTestCase(SimpleTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data, {})
         service.rotate_sharing_key.assert_called_once()
+        self.assertEqual(service.rotate_sharing_key.call_args.kwargs["rotation_request"]["key_id"], KEY_ID)
+
+    def test_key_id_is_required(self):
+        response, service = self._post(key_id=None)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("key_id", response.data["details"])
+        service.rotate_sharing_key.assert_not_called()
 
     def test_errors(self):
         cases = [

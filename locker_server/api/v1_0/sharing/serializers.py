@@ -444,9 +444,9 @@ class RotateSharingKeySerializer(serializers.Serializer):
     remove_members = serializers.ListField(
         child=serializers.CharField(max_length=128), required=False, allow_empty=True
     )
-    # The ID of the new key (base64 of 16 bytes). The writes to the share must send it. Missing: not checked
+    # The ID of the new key (base64 of 16 bytes), required. Every later write to the share must send it back
     key_id = serializers.CharField(
-        max_length=SHARE_KEY_ID_LENGTH, required=False, allow_null=True, validators=[validate_share_key_id_field]
+        max_length=SHARE_KEY_ID_LENGTH, required=True, allow_null=False, validators=[validate_share_key_id_field]
     )
 
     def validate(self, data):
