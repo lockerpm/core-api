@@ -53,7 +53,8 @@ class CipherService:
             team_member = self.team_member_repository.get_user_team_member(
                 user_id=user.user_id, team_id=organization_id
             )
-            if not team_member:
+            # A pending member (invited, or accepted but not confirmed by the owner) can not write to the team
+            if not team_member or team_member.status != PM_MEMBER_STATUS_CONFIRMED:
                 raise TeamDoesNotExistException
             if team_member.role.name not in allow_roles:
                 group_member_roles = self.team_member_repository.list_group_member_roles(team_member=team_member)
