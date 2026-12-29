@@ -122,6 +122,8 @@ class DeviceORMRepository(DeviceRepository):
         try:
             device_orm = DeviceORM.objects.get(id=device_id)
             device_orm.last_login = last_login or now()
+            # Save this field only: a concurrent request can update the other ones (fcm_id, h, p)
+            device_orm.save(update_fields=["last_login"])
             return ModelParser.user_parser().parse_device(device_orm=device_orm)
         except DeviceORM.DoesNotExist:
             return

@@ -323,7 +323,7 @@ class UserORMRepository(UserRepository):
 
     def list_new_users(self) -> List[Dict]:
         current_time = now()
-        devices = DeviceORM.objects.filter(user_id=OuterRef("user_id")).order_by('last_login')
+        devices = DeviceORM.objects.filter(user_id=OuterRef("user_id")).order_by('created_time')
         new_users = UserORM.objects.filter(
             activated=True,
             activated_date__lte=current_time, activated_date__gt=current_time - 86400
