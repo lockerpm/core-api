@@ -1,8 +1,10 @@
-from typing import Union, Dict, Optional, List
+from typing import Union, Dict, Optional, List, Callable, TypeVar
 from abc import ABC, abstractmethod
 
 from locker_server.core.entities.team.collection import Collection
 from locker_server.core.entities.team.team import Team
+
+T = TypeVar("T")
 
 
 class TeamRepository(ABC):
@@ -39,6 +41,14 @@ class TeamRepository(ABC):
     # ------------------------ Create Team resource --------------------- #
 
     # ------------------------ Update Team resource --------------------- #
+    @abstractmethod
+    def run_locked_share_write(self, team_id: Optional[str], key_id: Optional[str], write: Callable[[], T]) -> T:
+        """
+        Run `write` in one transaction. If `team_id` is set, lock the share row first (as the key rotation does) and
+        check the key ID: raise SharingKeyChangedException if the share has a key ID and `key_id` is missing or
+        different. The check and the write can not interleave with a rotation
+        """
+        pass
 
     # ------------------------ Delete Team resource --------------------- #
     @abstractmethod

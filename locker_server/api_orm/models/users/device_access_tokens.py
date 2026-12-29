@@ -1,9 +1,11 @@
 import jwt
 
 from django.conf import settings
+from django.db import DatabaseError
 
 from locker_server.api_orm.abstracts.users.device_access_tokens import AbstractDeviceAccessTokenORM
 from locker_server.shared.constants.device_type import *
+from locker_server.shared.log.cylog import CyLog
 from locker_server.shared.utils.app import now
 
 
@@ -33,8 +35,24 @@ class DeviceAccessTokenORM(AbstractDeviceAccessTokenORM):
         )
         new_token.save()
         # Delete all expired token
-        cls.objects.filter(device__user=device.user, expired_time__lt=now()).delete()
+        cls.delete_expired(user_id=device.user_id)
         return new_token
+
+    @classmethod
+    def delete_expired(cls, user_id: int):
+        """
+        Delete the expired tokens of the user. This is only a cleanup: a database error is logged, not raised, so it
+        never fails the login. The tokens are read first, then deleted by id: a DELETE joined with the devices table
+        also locks the devices of the user, and deadlocks with a concurrent device removal.
+        """
+        try:
+            expired_ids = list(cls.objects.filter(
+                device__user_id=user_id, expired_time__lt=now()
+            ).order_by('id').values_list('id', flat=True))
+            if expired_ids:
+                cls.objects.filter(id__in=expired_ids).delete()
+        except DatabaseError as e:
+            CyLog.warning(message="[Locker] Skip deleting the expired tokens of user {}: {}".format(user_id, e))
 
     @classmethod
     def get_token_duration(cls, client_id):

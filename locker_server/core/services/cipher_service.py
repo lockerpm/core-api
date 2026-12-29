@@ -53,7 +53,8 @@ class CipherService:
             team_member = self.team_member_repository.get_user_team_member(
                 user_id=user.user_id, team_id=organization_id
             )
-            if not team_member:
+            # A pending member (invited, or accepted but not confirmed by the owner) can not write to the team
+            if not team_member or team_member.status != PM_MEMBER_STATUS_CONFIRMED:
                 raise TeamDoesNotExistException
             if team_member.role.name not in allow_roles:
                 group_member_roles = self.team_member_repository.list_group_member_roles(team_member=team_member)
@@ -154,7 +155,8 @@ class CipherService:
     def get_master_pwd_item(self, user_id: int) -> Optional[Cipher]:
         return self.cipher_repository.get_master_pwd_item(user_id=user_id)
 
-    def create_cipher(self, user: User, cipher_data: Dict, view_action: str = None, check_plan: bool = True) -> Cipher:
+    def create_cipher(self, user: User, cipher_data: Dict, view_action: str = None, check_plan: bool = True,
+                      key_id: str = None) -> Cipher:
         # Check folder id
         self._validate_folder(user_id=user.user_id, folder_id=cipher_data.get("folderId"))
         # Check team and collection ids
@@ -164,17 +166,18 @@ class CipherService:
         # Check the current plan of the user
         if check_plan:
             cipher_data = self._validated_plan(user=user, data=cipher_data)
-        # Create new cipher object
-        new_cipher = self.cipher_repository.create_cipher(cipher_data=cipher_data)
-        return new_cipher
+        team = cipher_data.get("team")
+        if not team:
+            return self.cipher_repository.create_cipher(cipher_data=cipher_data)
+        # The item is encrypted with the share key: the client must hold the current one
+        return self.team_repository.run_locked_share_write(
+            team_id=team.team_id, key_id=key_id,
+            write=lambda: self.cipher_repository.create_cipher(cipher_data=cipher_data)
+        )
 
-    def update_cipher(self, cipher: Cipher, user: User, cipher_data: Dict, view_action: str = None) -> Cipher:
+    def update_cipher(self, cipher: Cipher, user: User, cipher_data: Dict, view_action: str = None,
+                      key_id: str = None) -> Cipher:
         user_id = user.user_id
-        # The share key was rotated after the client read this item: the item may be encrypted with the old key
-        if cipher.team and cipher.team.key_rotation_date and revision_date_is_before(
-            cipher_data.get("lastKnownRevisionDate"), cipher.team.key_rotation_date
-        ):
-            raise CipherRevisionConflictException
         # Check the folder id
         self._validate_folder(user_id=user_id, folder_id=cipher_data.get("folderId"))
 
@@ -222,9 +225,25 @@ class CipherService:
                     if member_collection_id not in add_collection_ids:
                         raise CollectionCannotAddException(collection_id=member_collection_id)
 
-        # Validate plan
-        cipher = self.cipher_repository.update_cipher(cipher_id=cipher.cipher_id, cipher_data=cipher_data)
-        return cipher
+        if not cipher.team and not team:
+            return self.cipher_repository.update_cipher(cipher_id=cipher.cipher_id, cipher_data=cipher_data)
+
+        last_known_revision_date = cipher_data.get("lastKnownRevisionDate")
+
+        def write() -> Cipher:
+            # The item changed after the client read it (e.g. the share key was rotated): the client may hold an old
+            # copy, encrypted with the old key. The stored date is read with the row locked
+            if cipher.team and revision_date_is_before(
+                last_known_revision_date,
+                self.cipher_repository.get_revision_date_for_update(cipher_id=cipher.cipher_id)
+            ):
+                raise CipherRevisionConflictException
+            return self.cipher_repository.update_cipher(cipher_id=cipher.cipher_id, cipher_data=cipher_data)
+
+        # The key ID is checked against the share whose key encrypts the new data
+        return self.team_repository.run_locked_share_write(
+            team_id=team.team_id if team else None, key_id=key_id, write=write
+        )
 
     def update_cipher_use(self, cipher: Cipher, cipher_use_data: Dict) -> Cipher:
         cipher = self.cipher_repository.update_cipher_use(cipher_id=cipher.cipher_id, cipher_use_data=cipher_use_data)

@@ -4,7 +4,7 @@ class Team(object):
     def __init__(self, team_id: str, name: str = None, description: str = '', creation_date: float = None,
                  revision_date: float = None, locked: bool = False, business_name: str = None,
                  key: str = None, default_collection_name: str = None, public_key: str = None, private_key: str = None,
-                 personal_share: bool = True, key_rotation_date: float = None):
+                 personal_share: bool = True, key_rotation_date: float = None, key_id: str = None):
         self._team_id = team_id
         self._name = name
         self._description = description
@@ -18,6 +18,7 @@ class Team(object):
         self._private_key = private_key
         self._personal_share = personal_share
         self._key_rotation_date = key_rotation_date
+        self._key_id = key_id
 
     @property
     def team_id(self):
@@ -70,3 +71,7 @@ class Team(object):
     @property
     def key_rotation_date(self):
         return self._key_rotation_date
+
+    @property
+    def key_id(self):
+        return self._key_id

@@ -19,7 +19,8 @@ from locker_server.core.entities.member.team_member import TeamMember
 from locker_server.core.entities.team.group import Group
 from locker_server.core.entities.team.team import Team
 from locker_server.core.repositories.sharing_repository import SharingRepository
-from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, RotationPlan
+from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, RotationPlan, \
+    RotationResult
 from locker_server.shared.constants.members import *
 from locker_server.shared.utils.app import now
 from locker_server.shared.utils.id_generator import timestamp_id_generator
@@ -470,7 +471,7 @@ class SharingORMRepository(SharingRepository):
                     existed_emails.append(shared_member.email)
         return existed_member_users, non_existed_member_users
 
-    def rotate_sharing_key(self, sharing_id: str, request: Dict, build_plan: Callable) -> List[int]:
+    def rotate_sharing_key(self, sharing_id: str, request: Dict, build_plan: Callable) -> RotationResult:
         with transaction.atomic():
             # Lock the share: a concurrent rotation, new member or confirmation waits for this transaction
             team_orm = TeamORM.objects.select_for_update().get(id=sharing_id)
@@ -522,13 +523,15 @@ class SharingORMRepository(SharingRepository):
         )
 
     @staticmethod
-    def _apply_rotation_plan(team_orm: TeamORM, state: RotationState, plan: RotationPlan) -> List[int]:
+    def _apply_rotation_plan(team_orm: TeamORM, state: RotationState, plan: RotationPlan) -> RotationResult:
         rotation_date = now()
-        # The share key: the team copy and the owner's copy
+        # The share key: the team copy and the owner's copy. The key ID is replaced too (None if the client sent
+        # none), so a stale ID never stays
         team_orm.key = plan.sharing_key
+        team_orm.key_id = plan.key_id
         team_orm.key_rotation_date = rotation_date
         team_orm.revision_date = rotation_date
-        team_orm.save(update_fields=["key", "key_rotation_date", "revision_date"])
+        team_orm.save(update_fields=["key", "key_id", "key_rotation_date", "revision_date"])
         TeamMemberORM.objects.filter(id=state.owner_member_id).update(key=plan.sharing_key)
 
         # The members' copies. Status, role, hide_passwords, groups and collections are kept
@@ -565,7 +568,17 @@ class SharingORMRepository(SharingRepository):
         bump_account_revision_date(team=team_orm)
         for user_orm in UserORM.objects.filter(user_id__in=deleted_user_ids):
             bump_account_revision_date(user=user_orm)
-        return deleted_user_ids
+        key_holder_user_ids = list(
+            TeamMemberORM.objects.filter(
+                team_id=team_orm.id, user__isnull=False, key__isnull=False
+            ).exclude(key="").values_list('user_id', flat=True).distinct()
+        )
+        return RotationResult(
+            deleted_user_ids=deleted_user_ids,
+            key_holder_user_ids=key_holder_user_ids,
+            cipher_ids=list(plan.ciphers.keys()),
+            collection_id=state.collection_id,
+        )
 
     def stop_sharing(self, member: TeamMember = None, group: Group = None,
                      cipher: Cipher = None, cipher_data=None,

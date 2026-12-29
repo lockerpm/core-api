@@ -25,6 +25,7 @@ class TeamParser:
             private_key=team_orm.private_key,
             personal_share=team_orm.personal_share,
             key_rotation_date=team_orm.key_rotation_date,
+            key_id=team_orm.key_id,
         )
 
     @classmethod

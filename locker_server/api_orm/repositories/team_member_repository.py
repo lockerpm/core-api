@@ -99,7 +99,10 @@ class TeamMemberORMRepository(TeamMemberRepository):
         )
 
     def get_user_teams_authz_map(self, user_id: int, team_ids: List[str]) -> Dict[str, Dict]:
-        rows = TeamMemberORM.objects.filter(user_id=user_id, team_id__in=team_ids).values(
+        # The pending members (invited, or accepted but not confirmed by the owner) have no access to the team
+        rows = TeamMemberORM.objects.filter(
+            user_id=user_id, team_id__in=team_ids, status=PM_MEMBER_STATUS_CONFIRMED
+        ).values(
             "team_id", "id", "role_id", "team__key", "team__locked"
         )
         return {

@@ -13,9 +13,9 @@ from locker_server.core.exceptions.emergency_access_exception import EmergencyAc
     EmergencyAccessKeyInvalidException
 from locker_server.core.exceptions.team_exception import SharingRotateInvalidException, \
     SharingMembersChangedException
-from locker_server.core.services.cipher_service import CipherService
 from locker_server.core.services.emergency_access_service import EmergencyAccessService
-from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, build_rotation_plan
+from locker_server.core.services.sharing_rotation import RotationMemberState, RotationState, RotationResult, \
+    build_rotation_plan
 from locker_server.core.services.sharing_service import SharingService
 from locker_server.shared.constants.emergency_access import EMERGENCY_ACCESS_STATUS_CONFIRMED, \
     EMERGENCY_ACCESS_STATUS_RECOVERY_INITIATED, EMERGENCY_ACCESS_STATUS_RECOVERY_APPROVED
@@ -25,6 +25,7 @@ from locker_server.shared.utils.pq_keys import get_key_type, is_pq_wrapped_key, 
 
 
 PQ_KEY = "7.aGVsbG8=|d29ybGQ=|Zm9v|YmFy"
+KEY_ID = "MDEyMzQ1Njc4OWFiY2RlZg=="
 RSA_KEY = "4.cnNhLWtleQ=="
 OLD_RSA_KEY = "cnNhLWtleS13aXRob3V0LXByZWZpeA=="
 REVISION_DATE = 1765533600
@@ -188,6 +189,7 @@ class RotateSharingKeySerializerTestCase(SimpleTestCase):
             "members": [{"id": "m1", "key": PQ_KEY}],
             "groups": [{"id": "eg1", "members": [{"username": "a@example.com", "key": PQ_KEY}]}],
             "remove_members": ["m2"],
+            "key_id": KEY_ID,
         }
         data.update(overrides)
         return data
@@ -218,14 +220,17 @@ class RotateSharingKeySerializerTestCase(SimpleTestCase):
 
 @override_settings(SELF_HOSTED=False)
 class RotateKeyViewTestCase(SimpleTestCase):
-    def _post(self, side_effect=None):
+    def _post(self, side_effect=None, key_id=KEY_ID):
         service = MagicMock()
         service.rotate_sharing_key.side_effect = side_effect
         view = SharingPwdViewSet.as_view({"post": "rotate_key"})
-        request = APIRequestFactory().post("/v3/cystack_platform/pm/sharing/1/rotate_key", {
+        data = {
             "sharing_key": PQ_KEY,
             "cipher": {"id": "c1", "type": 1, "name": "2.x", "notes": None, "lastKnownRevisionDate": REVISION_ISO},
-        }, format="json")
+        }
+        if key_id is not None:
+            data["key_id"] = key_id
+        request = APIRequestFactory().post("/v3/cystack_platform/pm/sharing/1/rotate_key", data, format="json")
         force_authenticate(request, user=MagicMock(user_id=1), token=MagicMock())
         with patch.object(SharingPwdViewSet, "sharing_service", service), \
                 patch.object(SharingPwdViewSet, "get_personal_share", return_value=MagicMock(team_id="1")), \
@@ -238,6 +243,13 @@ class RotateKeyViewTestCase(SimpleTestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data, {})
         service.rotate_sharing_key.assert_called_once()
+        self.assertEqual(service.rotate_sharing_key.call_args.kwargs["rotation_request"]["key_id"], KEY_ID)
+
+    def test_key_id_is_required(self):
+        response, service = self._post(key_id=None)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("key_id", response.data["details"])
+        service.rotate_sharing_key.assert_not_called()
 
     def test_errors(self):
         cases = [
@@ -300,37 +312,17 @@ class SharingServiceTestCase(SimpleTestCase):
         owner = MagicMock()
         owner.role.name = "owner"
         self.repositories["team_member_repository"].get_user_team_member.return_value = owner
-        self.repositories["sharing_repository"].rotate_sharing_key.return_value = [5]
-        self.service.rotate_sharing_key(user=MagicMock(user_id=1), sharing=MagicMock(team_id="1"), rotation_request={})
+        self.repositories["sharing_repository"].rotate_sharing_key.return_value = RotationResult(
+            deleted_user_ids=[5], key_holder_user_ids=[1, 2], cipher_ids=["c1"], collection_id=None
+        )
+        removed = self.service.rotate_sharing_key(user=MagicMock(user_id=1), sharing=MagicMock(team_id="1"),
+                                                  rotation_request={})
+        self.assertEqual(removed, [5])
         self.repositories["sharing_repository"].rotate_sharing_key.assert_called_once()
         self.repositories["user_repository"].delete_sync_cache_data.assert_any_call(user_id=5)
-        self.assertEqual(pwd_sync.call_count, 2)
-
-
-class StaleCipherUpdateTestCase(SimpleTestCase):
-    def setUp(self):
-        self.service = CipherService(
-            cipher_repository=MagicMock(), folder_repository=MagicMock(), team_repository=MagicMock(),
-            team_member_repository=MagicMock(), user_plan_repository=MagicMock()
-        )
-
-    def test_update_older_than_the_rotation_is_rejected(self):
-        cipher = MagicMock()
-        cipher.team.key_rotation_date = REVISION_DATE + 60
-        with self.assertRaises(CipherRevisionConflictException):
-            self.service.update_cipher(cipher=cipher, user=MagicMock(user_id=1),
-                                       cipher_data={"lastKnownRevisionDate": REVISION_ISO})
-        self.service.cipher_repository.update_cipher.assert_not_called()
-
-    def test_update_is_not_checked_without_rotation_or_date(self):
-        for key_rotation_date, last_known in [(None, REVISION_ISO), (REVISION_DATE + 60, None),
-                                              (REVISION_DATE, REVISION_ISO)]:
-            cipher = MagicMock()
-            cipher.team.key_rotation_date = key_rotation_date
-            with patch.object(CipherService, "_validate_folder", side_effect=RuntimeError("checked")):
-                with self.assertRaisesMessage(RuntimeError, "checked"):
-                    self.service.update_cipher(cipher=cipher, user=MagicMock(user_id=1),
-                                               cipher_data={"lastKnownRevisionDate": last_known})
+        # The item only (no folder), then the removed members
+        events = [c.kwargs["event"] for c in pwd_sync.call_args_list]
+        self.assertEqual(events, ["cipher_update", "member_removed"])
 
 
 class EmergencyAccessKeyTestCase(SimpleTestCase):

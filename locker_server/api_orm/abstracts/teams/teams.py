@@ -19,6 +19,9 @@ class AbstractTeamORM(models.Model):
     personal_share = models.BooleanField(default=False)
     # The last time the owner rotated the key of this share (post-quantum migration)
     key_rotation_date = models.FloatField(null=True)
+    # The ID of the current share key (base64 of 16 bytes, derived by the clients). Set by the key rotation only:
+    # null means the writes are not checked
+    key_id = models.CharField(max_length=32, null=True, default=None)
 
     class Meta:
         abstract = True

@@ -8,6 +8,7 @@ from locker_server.core.entities.member.team_member import TeamMember
 from locker_server.core.entities.team.collection import Collection
 from locker_server.core.entities.team.group import Group
 from locker_server.core.entities.team.team import Team
+from locker_server.core.services.sharing_rotation import RotationResult
 
 
 class SharingRepository(ABC):
@@ -87,10 +88,10 @@ class SharingRepository(ABC):
         pass
 
     @abstractmethod
-    def rotate_sharing_key(self, sharing_id: str, request: Dict, build_plan: Callable) -> List[int]:
+    def rotate_sharing_key(self, sharing_id: str, request: Dict, build_plan: Callable) -> RotationResult:
         """
         Replace the key of a personal share and its re-encrypted items in one transaction.
-        :return: the user ids of the removed members
+        :return: the removed members, the members who hold the new key and the re-encrypted items
         """
         pass
 

@@ -41,7 +41,7 @@ from locker_server.shared.external_services.locker_background.constants import B
 from locker_server.shared.external_services.pm_sync import PwdSync, SYNC_EVENT_MEMBER_ACCEPTED, \
     SYNC_EVENT_CIPHER_UPDATE, SYNC_EVENT_COLLECTION_UPDATE, SYNC_EVENT_MEMBER_REJECT, SYNC_EVENT_MEMBER_INVITATION, \
     SYNC_EVENT_CIPHER, SYNC_EVENT_MEMBER_CONFIRMED, SYNC_EVENT_MEMBER_UPDATE, SYNC_EVENT_MEMBER_REMOVE, \
-    SYNC_EVENT_CIPHER_SHARE, SYNC_EVENT_CIPHER_INVITATION, SYNC_ACTION_DELETE, SYNC_EVENT_VAULT
+    SYNC_EVENT_CIPHER_SHARE, SYNC_EVENT_CIPHER_INVITATION, SYNC_ACTION_DELETE
 from locker_server.shared.utils.app import now
 from locker_server.shared.utils.avatar import get_avatar
 from locker_server.shared.utils.pq_keys import get_key_type
@@ -549,8 +549,12 @@ class SharingService:
             "notification_user_ids": notification_user_ids,
         }
 
-    def invitation_confirm(self, user: User, sharing_invitation: TeamMember, key: str):
-        member = self.sharing_repository.confirm_invitation(member=sharing_invitation, key=key)
+    def invitation_confirm(self, user: User, sharing_invitation: TeamMember, key: str, key_id: str = None):
+        # The member gets a copy of the share key: the owner's device must hold the current one
+        member = self.team_repository.run_locked_share_write(
+            team_id=sharing_invitation.team.team_id, key_id=key_id,
+            write=lambda: self.sharing_repository.confirm_invitation(member=sharing_invitation, key=key)
+        )
         sharing_id = member.team.team_id
 
         # Sending notification
@@ -629,7 +633,7 @@ class SharingService:
             )
         return member
 
-    def invitation_group_confirm(self, user: User, sharing: Team, group_id: str, members: List):
+    def invitation_group_confirm(self, user: User, sharing: Team, group_id: str, members: List, key_id: str = None):
         group = self.team_group_repository.get_share_group_by_enterprise_group_id(
             sharing_id=sharing.team_id, enterprise_group_id=group_id
         )
@@ -641,12 +645,19 @@ class SharingService:
             "statuses": [PM_MEMBER_STATUS_ACCEPTED, PM_MEMBER_STATUS_INVITED],
             "user_ids": members_user_ids
         })
-        for invited_member in invited_members:
-            member_data = next(
-                (item for item in members if item["user_id"] == invited_member.member.user.user_id), None
-            )
-            if member_data and member_data.get("key"):
-                self.sharing_repository.confirm_invitation(member=invited_member.member, key=member_data.get("key"))
+
+        def confirm_members():
+            for invited_member in invited_members:
+                member_data = next(
+                    (item for item in members if item["user_id"] == invited_member.member.user.user_id), None
+                )
+                if member_data and member_data.get("key"):
+                    self.sharing_repository.confirm_invitation(
+                        member=invited_member.member, key=member_data.get("key")
+                    )
+
+        # The members get copies of the share key: the owner's device must hold the current one
+        self.team_repository.run_locked_share_write(team_id=sharing.team_id, key_id=key_id, write=confirm_members)
         PwdSync(event=SYNC_EVENT_CIPHER, user_ids=members_user_ids).send()
         PwdSync(event=SYNC_EVENT_MEMBER_CONFIRMED, user_ids=members_user_ids + [user.user_id]).send()
 
@@ -758,11 +769,21 @@ class SharingService:
         owner = self.team_member_repository.get_user_team_member(user_id=user.user_id, team_id=sharing.team_id)
         if not owner or owner.role.name != MEMBER_ROLE_OWNER:
             raise TeamDoesNotExistException
-        removed_user_ids = self.sharing_repository.rotate_sharing_key(
+        result = self.sharing_repository.rotate_sharing_key(
             sharing_id=sharing.team_id, request=rotation_request, build_plan=build_rotation_plan
         )
-        # The members sync again to get the new key and the re-encrypted items
-        PwdSync(event=SYNC_EVENT_VAULT, team=sharing, add_all=True).send()
+        removed_user_ids = result.deleted_user_ids
+        # The transaction is committed. Every member who holds the new key (and the owner's other devices) syncs
+        # only the items of the share, and its folder: not the whole vault
+        key_holder_user_ids = list(set(result.key_holder_user_ids + [user.user_id]))
+        if result.cipher_ids:
+            PwdSync(event=SYNC_EVENT_CIPHER_UPDATE, user_ids=key_holder_user_ids).send(
+                data={"ids": result.cipher_ids}
+            )
+        if result.collection_id:
+            PwdSync(event=SYNC_EVENT_COLLECTION_UPDATE, user_ids=key_holder_user_ids).send(
+                data={"id": result.collection_id}
+            )
         if removed_user_ids:
             PwdSync(event=SYNC_EVENT_MEMBER_REMOVE, user_ids=removed_user_ids + [user.user_id]).send()
             for removed_user_id in removed_user_ids:
@@ -911,7 +932,7 @@ class SharingService:
 
         return personal_folder_id
 
-    def add_member(self, user: User, sharing: Team, members: List = None, groups: List = None):
+    def add_member(self, user: User, sharing: Team, members: List = None, groups: List = None, key_id: str = None):
         sharing_id = sharing.team_id
         # First, validate members and groups
         groups = self._validate_share_groups(user=user, groups=groups)
@@ -919,8 +940,12 @@ class SharingService:
         if not share_folder:
             raise CollectionDoesNotExistException
 
-        existed_member_users, non_existed_member_users = self.sharing_repository.add_members(
-            team_id=sharing_id, shared_collection_id=share_folder.collection_id, members=members, groups=groups
+        # The members get copies of the share key: the owner's device must hold the current one
+        existed_member_users, non_existed_member_users = self.team_repository.run_locked_share_write(
+            team_id=sharing_id, key_id=key_id,
+            write=lambda: self.sharing_repository.add_members(
+                team_id=sharing_id, shared_collection_id=share_folder.collection_id, members=members, groups=groups
+            )
         )
         for u_id in existed_member_users + [user.user_id]:
             self.user_repository.delete_sync_cache_data(user_id=u_id)
@@ -940,13 +965,18 @@ class SharingService:
             "notification_user_ids": notification_user_ids
         }
 
-    def update_share_folder(self, user: User, sharing: Team, folder_id: str, new_name: str) -> Optional[Collection]:
+    def update_share_folder(self, user: User, sharing: Team, folder_id: str, new_name: str,
+                            key_id: str = None) -> Optional[Collection]:
         sharing_id = sharing.team_id
         collection = self.team_repository.get_team_collection_by_id(team_id=sharing_id, collection_id=folder_id)
         if not collection:
             raise CollectionDoesNotExistException
 
-        collection = self.sharing_repository.update_share_folder(collection=collection, name=new_name)
+        # The name is encrypted with the share key
+        collection = self.team_repository.run_locked_share_write(
+            team_id=sharing_id, key_id=key_id,
+            write=lambda: self.sharing_repository.update_share_folder(collection=collection, name=new_name)
+        )
         self.user_repository.delete_sync_cache_data(user_id=user.user_id)
         PwdSync(event=SYNC_EVENT_COLLECTION_UPDATE, user_ids=[user.user_id], team=sharing, add_all=True).send(
             data={"id": collection.collection_id}
@@ -984,7 +1014,7 @@ class SharingService:
         )
         return personal_folder_id
 
-    def add_item_share_folder(self, user: User, sharing: Team, folder_id: str, cipher: Dict):
+    def add_item_share_folder(self, user: User, sharing: Team, folder_id: str, cipher: Dict, key_id: str = None):
         sharing_id = sharing.team_id
         collection_obj = self.team_repository.get_team_collection_by_id(team_id=sharing_id, collection_id=folder_id)
         if not collection_obj:
@@ -1000,9 +1030,12 @@ class SharingService:
         cipher["user_id"] = user.user_id
         cipher_data = json.loads(json.dumps(cipher))
 
-        cipher_obj = self.cipher_repository.update_cipher(cipher_id=cipher_obj.cipher_id, cipher_data=cipher_data)
-        self.sharing_repository.update_share_folder(
-            collection=collection_obj, name=collection_obj.name, revision_date=now()
+        cipher_id = cipher_obj.cipher_id
+        cipher_obj = self.team_repository.run_locked_share_write(
+            team_id=sharing_id, key_id=key_id,
+            write=lambda: self._move_item_share_folder(
+                cipher_id=cipher_id, cipher_data=cipher_data, collection=collection_obj
+            )
         )
         self.user_repository.delete_sync_cache_data(user_id=user.user_id)
         # PwdSync(
@@ -1012,7 +1045,7 @@ class SharingService:
             event=SYNC_EVENT_CIPHER_SHARE, user_ids=[user.user_id], team=sharing, add_all=True
         ).send(data={"id": cipher_obj.cipher_id, "ids": [cipher_obj.cipher_id]})
 
-    def remove_item_share_folder(self, user: User, sharing: Team, folder_id: str, cipher: Dict):
+    def remove_item_share_folder(self, user: User, sharing: Team, folder_id: str, cipher: Dict, key_id: str = None):
         sharing_id = sharing.team_id
         collection_obj = self.team_repository.get_team_collection_by_id(team_id=sharing_id, collection_id=folder_id)
         if not collection_obj:
@@ -1028,14 +1061,25 @@ class SharingService:
         cipher["collection_ids"] = []
         cipher["user_id"] = user.user_id
         cipher_data = json.loads(json.dumps(cipher))
-        cipher_obj = self.cipher_repository.update_cipher(cipher_id=cipher_obj.cipher_id, cipher_data=cipher_data)
-        self.sharing_repository.update_share_folder(
-            collection=collection_obj, name=collection_obj.name, revision_date=now()
+        cipher_id = cipher_obj.cipher_id
+        cipher_obj = self.team_repository.run_locked_share_write(
+            team_id=sharing_id, key_id=key_id,
+            write=lambda: self._move_item_share_folder(
+                cipher_id=cipher_id, cipher_data=cipher_data, collection=collection_obj
+            )
         )
         self.user_repository.delete_sync_cache_data(user_id=user.user_id)
         PwdSync(event=SYNC_EVENT_CIPHER_SHARE, user_ids=[user.user_id], team=sharing, add_all=True).send(
             data={"id": cipher_obj.cipher_id, "ids": [cipher_obj.cipher_id], "action": SYNC_ACTION_DELETE}
         )
+
+    def _move_item_share_folder(self, cipher_id: str, cipher_data: Dict, collection: Collection) -> Cipher:
+        """
+        Move an item into or out of a shared folder and bump the folder's revision date
+        """
+        cipher_obj = self.cipher_repository.update_cipher(cipher_id=cipher_id, cipher_data=cipher_data)
+        self.sharing_repository.update_share_folder(collection=collection, name=collection.name, revision_date=now())
+        return cipher_obj
 
     def add_group_member_to_share(self, enterprise_group: EnterpriseGroup, new_member_ids: List[str]):
         confirmed_data = self.sharing_repository.add_group_member_to_share(
