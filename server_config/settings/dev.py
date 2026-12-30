@@ -180,6 +180,8 @@ try:
         'EXCEPTION_HANDLER': 'locker_server.shared.exception_handler.custom_exception_handler',
         'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
         'PAGE_SIZE': 10,
+        # The number of our own proxies that append to X-Forwarded-For
+        'NUM_PROXIES': int(os.getenv("NUM_PROXIES")) if os.getenv("NUM_PROXIES") else None,
         'DEFAULT_THROTTLE_CLASSES': (
             'locker_server.shared.throttling.app.AppBaseThrottle',
         ),
@@ -248,6 +250,8 @@ try:
         "API_REPOSITORY_CLASS": "locker_server.containers.defaults.repository.RepositoryFactory",
         "API_SERVICE_CLASS": "locker_server.containers.defaults.service.ServiceFactory",
         "MODEL_PARSER_CLASS": "locker_server.api_orm.model_parsers.model_parsers.ModelParser",
+        # Set it (e.g. "X-Real-IP") only when the server runs behind a reverse proxy that overwrites this header
+        "TRUSTED_CLIENT_IP_HEADER": os.getenv("TRUSTED_CLIENT_IP_HEADER") or None,
     }
 
     # -------------- 3rd Lib ------------------------ #

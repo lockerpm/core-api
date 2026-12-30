@@ -1,6 +1,7 @@
 from django.contrib.auth.models import AnonymousUser
 from rest_framework import throttling
-from rest_framework.settings import api_settings
+
+from locker_server.shared.utils.network import get_ip_by_request
 
 
 class AppBaseThrottle(throttling.ScopedRateThrottle):
@@ -15,19 +16,7 @@ class AppBaseThrottle(throttling.ScopedRateThrottle):
         :param request:
         :return:
         """
-        xff = request.META.get('HTTP_X_FORWARDED_FOR')
-        remote_addr = request.META.get('REMOTE_ADDR')
-        num_proxies = api_settings.NUM_PROXIES
-
-        if num_proxies is not None:
-            if num_proxies == 0 or xff is None:
-                return remote_addr
-            addrs = xff.split(',')
-            client_addr = addrs[-min(num_proxies, len(addrs))]
-            return client_addr.strip()
-
-        ident = ''.join(xff.split()) if xff else remote_addr
-        return ident
+        return get_ip_by_request(request)
 
     def get_cache_key(self, request, view):
         """

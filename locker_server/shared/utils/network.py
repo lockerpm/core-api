@@ -2,49 +2,76 @@ import ipaddress
 import os
 import re
 import socket
+from typing import Optional
 from urllib.parse import urlparse
 
 import tldextract
+from rest_framework.settings import api_settings
 from user_agents import parse
 
 
+DEFAULT_CLIENT_IP = '127.0.0.1'
+
+
 def get_ip_by_request(request):
-    ip_address = ''
+    """
+    Resolve the client IP without trusting headers the client can set itself:
+    1. If TRUSTED_CLIENT_IP_HEADER is configured, read only that header (our proxy overwrites it).
+    2. Else, if DRF NUM_PROXIES is configured, read X-Forwarded-For counted from the right
+       (the part appended by our own proxies).
+    3. Else, use REMOTE_ADDR.
+    """
+    trusted_header = _get_trusted_client_ip_header()
+    if trusted_header:
+        client_ip = _validated_single_ip(request.META.get(_to_meta_key(trusted_header), ''))
+        if client_ip:
+            return client_ip
+        return _get_remote_addr(request)
 
-    # Look up: HTTP_X_ORIGINAL_FORWARDED_FOR
-    x_original_forwarded_for = request.META.get("HTTP_X_ORIGINAL_FORWARDED_FOR", "")
-    if x_original_forwarded_for:
-        ips = [ip.strip() for ip in x_original_forwarded_for.split(",")]
-        for ip in ips:
-            if is_valid_ip(ip):
-                ip_address = ip
-                break
-
-    # Look up: HTTP_X_FORWARDED_FOR
-    if not ip_address:
+    num_proxies = api_settings.NUM_PROXIES
+    if num_proxies:
         x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
         if x_forwarded_for:
-            ips = [ip.strip() for ip in x_forwarded_for.split(',')]
-            for ip in ips:
-                if is_valid_ip(ip):
-                    ip_address = ip
-                    break
+            addrs = x_forwarded_for.split(',')
+            client_ip = _validated_single_ip(addrs[-min(num_proxies, len(addrs))])
+            if client_ip:
+                return client_ip
+    return _get_remote_addr(request)
 
-    # Look up: HTTP_X_REAL_IP
-    if not ip_address:
-        x_real_ip = request.META.get('HTTP_X_REAL_IP', '')
-        if x_real_ip and is_valid_ip(x_real_ip):
-            ip_address = x_real_ip.strip()
 
-    # Look up: REMOTE_ADDR
-    if not ip_address:
-        remote_addr = request.META.get('REMOTE_ADDR', '')
-        if remote_addr and is_valid_ip(remote_addr):
-            ip_address = remote_addr.strip()
+def _get_trusted_client_ip_header() -> Optional[str]:
+    # Import here to avoid a circular import between locker_server.settings and the shared utils
+    from locker_server.settings import locker_server_settings
+    try:
+        return locker_server_settings.TRUSTED_CLIENT_IP_HEADER
+    except AttributeError:
+        return None
 
-    if not ip_address:
-        ip_address = '127.0.0.1'
-    return ip_address
+
+def _to_meta_key(header_name: str) -> str:
+    """
+    Convert an HTTP header name (e.g. "X-Real-IP") to its request.META key (e.g. "HTTP_X_REAL_IP")
+    """
+    meta_key = header_name.strip().upper().replace('-', '_')
+    if meta_key.startswith('HTTP_') or meta_key == 'REMOTE_ADDR':
+        return meta_key
+    return 'HTTP_' + meta_key
+
+
+def _get_remote_addr(request) -> str:
+    return _validated_single_ip(request.META.get('REMOTE_ADDR', '')) or DEFAULT_CLIENT_IP
+
+
+def _validated_single_ip(value) -> str:
+    """
+    Return exactly one valid IP address, or an empty string
+    """
+    if not isinstance(value, str):
+        return ''
+    candidate = value.strip()
+    if not candidate or ',' in candidate or not is_valid_ip(candidate):
+        return ''
+    return candidate
 
 
 def is_valid_ip(ip_address: str) -> bool:

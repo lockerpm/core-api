@@ -168,6 +168,9 @@ DEFAULTS = {
     "DEFAULT_PLAN": DEFAULT_PLAN,
     "DEFAULT_PLAN_TIME": DEFAULT_PLAN_TIME,
     "DEFAULT_CLOUD_STORAGE": DEFAULT_CLOUD_STORAGE,
+    # The HTTP header (e.g. "X-Real-IP") that our own reverse proxy overwrites with the real client IP.
+    # Leave it None to trust only REMOTE_ADDR (or X-Forwarded-For counted from the right by DRF NUM_PROXIES)
+    "TRUSTED_CLIENT_IP_HEADER": None,
 }
 
 # List of settings that cannot be empty
