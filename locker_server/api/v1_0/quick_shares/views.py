@@ -15,6 +15,7 @@ from locker_server.shared.error_responses.error import gen_error
 from locker_server.shared.external_services.locker_background.background_factory import BackgroundFactory
 from locker_server.shared.external_services.locker_background.constants import BG_NOTIFY
 from locker_server.shared.external_services.user_notification.list_jobs import PWD_QUICK_SHARE_OTP
+from locker_server.shared.throttling.app import QuickShareCodeThrottle, QuickShareRecipientThrottle
 from locker_server.shared.utils.app import camel_snake_data
 from .serializers import CreateQuickShareSerializer, ListQuickShareSerializer, DetailQuickShareSerializer, \
     PublicQuickShareSerializer, CheckAccessQuickShareSerializer, PublicAccessQuickShareSerializer, \
@@ -30,6 +31,16 @@ class QuickSharePwdViewSet(APIBaseViewSet):
         throttles = super().get_throttles()
         if self.action == "attachment_url":
             self.throttle_scope = "attachments"
+        elif self.action in ["public", "access", "otp"]:
+            self.throttle_scope = f"quick_shares.{self.action}"
+            # The one time code has only 6 digits, and each otp request sends a mail: also limit them per recipient.
+            # Skip it if the server turns the default throttles off (their rates may be not configured)
+            if throttles and self.action == "public":
+                self.recipient_throttle_scope = "quick_shares.code_recipient"
+                throttles.append(QuickShareCodeThrottle())
+            elif throttles and self.action == "otp":
+                self.recipient_throttle_scope = "quick_shares.otp_recipient"
+                throttles.append(QuickShareRecipientThrottle())
         return throttles
 
     def get_serializer_class(self):

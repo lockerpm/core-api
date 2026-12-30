@@ -17,7 +17,8 @@ LOCMEM_CACHES = {
         "LOCATION": "test-client-ip",
     }
 }
-ANONYMOUS_LIMIT = 60
+# quick_shares.public is 20/min in the settings
+IP_LIMIT = 20
 ACCESS_ID = "ABC123"
 PROXY_IP = "10.0.0.4"
 CLIENT_IP = "203.0.113.7"
@@ -98,19 +99,20 @@ class QuickShareCodeGuessThrottleTestCase(SimpleTestCase):
         self.quick_share_service = MagicMock()
         self.quick_share_service.public_quick_share.side_effect = QuickShareNotValidAccessException
 
-    def _guess(self, **headers) -> int:
+    def _guess(self, i=0, **headers) -> int:
+        # Use a new recipient each time to check the IP limit only (the recipients have their own limit)
         request = self.factory.post(
             f"/v3/cystack_platform/pm/quick_shares/{ACCESS_ID}/public",
-            {"email": "bob@example.com", "code": "000000"}, format="json", **headers
+            {"email": f"user{i}@example.com", "code": "000000"}, format="json", **headers
         )
         with patch.object(QuickSharePwdViewSet, "quick_share_service", self.quick_share_service):
             return QuickSharePwdViewSet.as_view({"post": "public"})(request, pk=ACCESS_ID).status_code
 
     def _assert_limited(self, headers_of):
-        statuses = [self._guess(**headers_of(i)) for i in range(ANONYMOUS_LIMIT + 5)]
-        self.assertEqual(statuses[:ANONYMOUS_LIMIT], [status.HTTP_400_BAD_REQUEST] * ANONYMOUS_LIMIT)
-        self.assertEqual(statuses[ANONYMOUS_LIMIT:], [status.HTTP_429_TOO_MANY_REQUESTS] * 5)
-        self.assertEqual(self.quick_share_service.public_quick_share.call_count, ANONYMOUS_LIMIT)
+        statuses = [self._guess(i, **headers_of(i)) for i in range(IP_LIMIT + 5)]
+        self.assertEqual(statuses[:IP_LIMIT], [status.HTTP_400_BAD_REQUEST] * IP_LIMIT)
+        self.assertEqual(statuses[IP_LIMIT:], [status.HTTP_429_TOO_MANY_REQUESTS] * 5)
+        self.assertEqual(self.quick_share_service.public_quick_share.call_count, IP_LIMIT)
 
     @client_ip_settings()
     def test_changing_the_headers_does_not_reset_the_limit(self):
