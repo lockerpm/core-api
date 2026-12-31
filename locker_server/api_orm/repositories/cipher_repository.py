@@ -474,6 +474,9 @@ class CipherORMRepository(CipherRepository):
             if cipher_data.get("organizationId") or cipher_data.get("team"):
                 continue
             cipher_obj = user_update_ciphers_dict.get(cipher_data.get("id"))
+            # The cipher was deleted or shared from another device while the client was offline
+            if not cipher_obj:
+                continue
             cipher_type = cipher_data.get("type")
             if cipher_type == CIPHER_TYPE_LOGIN:
                 cipher_data["data"] = dict(cipher_data.get("login"))

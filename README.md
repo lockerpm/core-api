@@ -121,6 +121,29 @@ Example
 CHANNEL_REDIS_LOCATION=redis://:@127.0.0.1:6379/1?ssl_cert_reqs=none
 ```
 
+4. Client IP behind a reverse proxy
+
+The rate limits, event logs and email alerts use the client IP. By default, the server only trusts the address of the
+connection. If the server runs behind a reverse proxy, set **one** of these variables. Otherwise, all anonymous users
+share the IP of the proxy, and they also share one rate limit.
+
+- TRUSTED_CLIENT_IP_HEADER: The header that your proxy **overwrites** with the real client IP
+- NUM_PROXIES: The number of your proxies that append to `X-Forwarded-For`. It is only used when
+TRUSTED_CLIENT_IP_HEADER is empty
+
+Example
+```
+TRUSTED_CLIENT_IP_HEADER=X-Real-IP
+```
+
+With Nginx, the proxy must overwrite this header:
+```
+proxy_set_header X-Real-IP $remote_addr;
+```
+
+Only set these variables when clients can not reach the server directly (port 8000 is only open to the proxy).
+Otherwise, they can send a fake IP to bypass the rate limits.
+
 
 ## API Documentation
 For detailed API documentation, refer to the [documentation website](https://docs.locker.io/).

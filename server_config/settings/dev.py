@@ -95,9 +95,9 @@ try:
         'PORT': os.getenv("MYSQL_PORT"),
         'CONN_MAX_AGE': 300,
         'OPTIONS': {
-            # 'init_command': "ALTER DATABASE `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; "
-            #                 "SET block_encryption_mode = 'aes-256-cbc'" % (os.getenv("MYSQL_DATABASE")),
-            'init_command': "ALTER DATABASE `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
+            'init_command': "ALTER DATABASE `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; "
+                            "SET block_encryption_mode = 'aes-256-cbc'" % (os.getenv("MYSQL_DATABASE")),
+            # 'init_command': "ALTER DATABASE `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
             'charset': 'utf8mb4',  # <--- Use this,
             'isolation_level': 'read committed'
         }
@@ -180,6 +180,8 @@ try:
         'EXCEPTION_HANDLER': 'locker_server.shared.exception_handler.custom_exception_handler',
         'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
         'PAGE_SIZE': 10,
+        # The number of our own proxies that append to X-Forwarded-For
+        'NUM_PROXIES': int(os.getenv("NUM_PROXIES")) if os.getenv("NUM_PROXIES") else None,
         'DEFAULT_THROTTLE_CLASSES': (
             'locker_server.shared.throttling.app.AppBaseThrottle',
         ),
@@ -189,6 +191,11 @@ try:
             'tools.breach': '20/min',
             'tools.public_breach': '10/min',
             'attachments': '30/min',
+            'quick_shares.public': '20/min',
+            'quick_shares.otp': '3/min',
+            'quick_shares.access': '30/min',
+            'quick_shares.code_recipient': '10/hour',
+            'quick_shares.otp_recipient': '10/hour',
             'users.auth': '20/hour',
             'users.update': '10/min',
             'user_rewards.claim': '5/hour',
@@ -248,6 +255,8 @@ try:
         "API_REPOSITORY_CLASS": "locker_server.containers.defaults.repository.RepositoryFactory",
         "API_SERVICE_CLASS": "locker_server.containers.defaults.service.ServiceFactory",
         "MODEL_PARSER_CLASS": "locker_server.api_orm.model_parsers.model_parsers.ModelParser",
+        # Set it (e.g. "X-Real-IP") only when the server runs behind a reverse proxy that overwrites this header
+        "TRUSTED_CLIENT_IP_HEADER": os.getenv("TRUSTED_CLIENT_IP_HEADER") or None,
     }
 
     # -------------- 3rd Lib ------------------------ #

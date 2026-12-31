@@ -1,6 +1,10 @@
+from typing import Optional, Tuple
+
 from django.contrib.auth.models import AnonymousUser
+from django.utils.crypto import salted_hmac
 from rest_framework import throttling
-from rest_framework.settings import api_settings
+
+from locker_server.shared.utils.network import get_ip_by_request
 
 
 class AppBaseThrottle(throttling.ScopedRateThrottle):
@@ -15,19 +19,7 @@ class AppBaseThrottle(throttling.ScopedRateThrottle):
         :param request:
         :return:
         """
-        xff = request.META.get('HTTP_X_FORWARDED_FOR')
-        remote_addr = request.META.get('REMOTE_ADDR')
-        num_proxies = api_settings.NUM_PROXIES
-
-        if num_proxies is not None:
-            if num_proxies == 0 or xff is None:
-                return remote_addr
-            addrs = xff.split(',')
-            client_addr = addrs[-min(num_proxies, len(addrs))]
-            return client_addr.strip()
-
-        ident = ''.join(xff.split()) if xff else remote_addr
-        return ident
+        return get_ip_by_request(request)
 
     def get_cache_key(self, request, view):
         """
@@ -52,3 +44,46 @@ class AppBaseThrottle(throttling.ScopedRateThrottle):
             'scope': self.scope,
             'ident': ident
         }
+
+
+class QuickShareRecipientThrottle(AppBaseThrottle):
+    """
+    Limit the requests per (quick share, recipient email), so using many IPs does not bypass it.
+    It is used next to the IP throttle. The requests without a recipient are only limited by IP
+    """
+    scope_attr = "recipient_throttle_scope"
+
+    def get_recipient(self, request, view) -> Optional[Tuple[str, str]]:
+        data = request.data
+        email = data.get("email") if hasattr(data, "get") else None
+        access_id = view.kwargs.get("pk")
+        email = email.strip().lower() if isinstance(email, str) else ""
+        if not email or not access_id:
+            return None
+        # MySQL matches look-alike letters (U+017F is "s", U+0131 is "i"...) with the recipient email.
+        # All non-ASCII spellings share one bucket, so they do not multiply the limit
+        return str(access_id), email if email.isascii() else "non-ascii"
+
+    def get_cache_key(self, request, view):
+        recipient = self.get_recipient(request, view)
+        if recipient is None:
+            return None
+        return self.cache_format % {
+            'scope': self.scope,
+            'ident': salted_hmac(
+                "locker_server.quick_share.recipient.throttle", "\x1f".join(recipient), algorithm="sha256"
+            ).hexdigest()
+        }
+
+
+class QuickShareCodeThrottle(QuickShareRecipientThrottle):
+    """
+    Limit the one time code checks per recipient.
+    The requests that do not check a code (e.g. opening the quick share by a token) are not counted
+    """
+
+    def get_recipient(self, request, view) -> Optional[Tuple[str, str]]:
+        data = request.data
+        if not hasattr(data, "get") or not data.get("code"):
+            return None
+        return super().get_recipient(request, view)
